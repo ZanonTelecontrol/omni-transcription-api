@@ -13,6 +13,7 @@ _SERVICE_STATES = {
     "vision": ("visao", "vision_service"),
     "classification": ("classificacao", "classification_service"),
     "text": ("texto", "text_service"),
+    "evaluation": ("avaliacao", "evaluation_service"),
     "async_jobs": ("jobs_assincronos", "document_job_service"),
 }
 

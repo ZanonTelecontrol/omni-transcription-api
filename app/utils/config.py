@@ -70,7 +70,9 @@ def get_enabled_service_names() -> tuple[str, ...]:
     runtime = get_app_runtime()
     if runtime == "lambda_api":
         return LAMBDA_API_ENABLED_SERVICES
-    if runtime in {"lambda", "lambda_worker"}:
+    if runtime == "lambda":
+        return LAMBDA_ENABLED_SERVICES
+    if runtime == "lambda_worker":
         return LAMBDA_WORKER_ENABLED_SERVICES
 
     # Override por ENABLED_SERVICES vale só para perfis locais; os perfis Lambda
@@ -497,6 +499,51 @@ def _get_positive_int_env(name: str, default: int) -> int:
     if value is None or value <= 0:
         logger.warning("%s inválido (%r), usando padrão %d", name, raw, default)
         return default
+    return value
+
+
+def get_evaluation_max_new_tokens(*, apenas_nota: bool) -> int:
+    """Define o orçamento Groq da avaliação; listas de notas precisam de margem."""
+    full_default = 2048
+    full_limit = _get_positive_int_env("EVALUATION_MAX_NEW_TOKENS", full_default)
+    if apenas_nota:
+        return min(_get_positive_int_env("EVALUATION_NOTE_MAX_NEW_TOKENS", 1024), 4096)
+    return full_limit
+
+
+def get_evaluation_max_chars() -> int:
+    """Limita o material de redação enviado à Groq para controlar custo e contexto."""
+    value = _get_positive_int_env("EVALUATION_MAX_CHARS", 30000)
+    if value > 100000:
+        logger.warning("EVALUATION_MAX_CHARS excede 100000; usando padrão 30000")
+        return 30000
+    return value
+
+
+def get_evaluation_batch_max_chars() -> int:
+    """Limita uma prova completa para uma única chamada à Groq."""
+    value = _get_positive_int_env("EVALUATION_BATCH_MAX_CHARS", 220000)
+    if value > 300000:
+        logger.warning("EVALUATION_BATCH_MAX_CHARS excede 300000; usando padrão 220000")
+        return 220000
+    return value
+
+
+def get_evaluation_groq_timeout_seconds() -> int:
+    """Impede que uma chamada à Groq mantenha a requisição aberta indefinidamente."""
+    value = _get_positive_int_env("EVALUATION_GROQ_TIMEOUT_SECONDS", 120)
+    if not 10 <= value <= 300:
+        logger.warning("EVALUATION_GROQ_TIMEOUT_SECONDS fora do intervalo [10, 300]; usando 120")
+        return 120
+    return value
+
+
+def get_evaluation_document_timeout_seconds() -> int:
+    """Limita o OCR de PDFs digitalizados no modo de avaliação."""
+    value = _get_positive_int_env("EVALUATION_DOCUMENT_TIMEOUT_SECONDS", 90)
+    if not 10 <= value <= 180:
+        logger.warning("EVALUATION_DOCUMENT_TIMEOUT_SECONDS fora do intervalo [10, 180]; usando 90")
+        return 90
     return value
 
 

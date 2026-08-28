@@ -11,10 +11,47 @@ No perfil `APP_RUNTIME=lambda`, a aplicação expõe somente:
 | `GET` | `/health` | Verifica o carregamento dos serviços habilitados. |
 | `POST` | `/analisarDocumento` | Analisa a estrutura do documento com PP-StructureV3 e interpreta o resultado. |
 | `POST` | `/interpretarTexto` | Interpreta texto com Groq e retorna JSON. |
+| `POST` | `/corrigirAvaliacao` | Gera ou confere gabaritos de questões em PDF/DOCX, ou corrige uma redação via JSON, exclusivamente com Groq. |
 
-A Lambda carrega apenas `DocumentAnalysisService` (PP-StructureV3) e `TextService` com Groq como primário e fallback. Whisper, Qwen local/Vision, CLIP, Tesseract, Torch/Transformers e os modelos GGUF locais **não** são enviados nem inicializados.
+A Lambda carrega `DocumentAnalysisService` (PP-StructureV3), `TextService` e `EvaluationService` com Groq. A nova rota de avaliação não usa o fallback local e não altera o comportamento de `/interpretarTexto`. Whisper, Qwen local/Vision, CLIP, Tesseract, Torch/Transformers e os modelos GGUF locais **não** são enviados nem inicializados.
 
-> Não inclua `.env`, `models/`, GGUFs ou arquivos de upload no build. Eles já são excluídos pelo `.dockerignore`. A chave Groq deve ficar exclusivamente no AWS Secrets Manager.
+O orçamento de redação usa `EVALUATION_MAX_NEW_TOKENS` (padrão 2048), `EVALUATION_NOTE_MAX_NEW_TOKENS` (padrão 1024 para listas de notas), `EVALUATION_MAX_CHARS` (padrão 30000) e `EVALUATION_BATCH_MAX_CHARS` (padrão 220000 para uma prova inteira). `EVALUATION_GROQ_TIMEOUT_SECONDS` limita a espera pela Groq a 120 segundos por padrão. Essas configurações são independentes de `/interpretarTexto`.
+
+### Contrato de `/corrigirAvaliacao`
+
+Para redação, envie JSON com `texto`:
+
+```bash
+curl --location --request POST "$API_URL/corrigirAvaliacao" \
+  --header 'Content-Type: application/json' \
+  --data '{"texto":"Os aluno estudou bastante para a prova."}'
+```
+
+Para múltiplas questões, envie `file` em `multipart/form-data`:
+
+- `file` (**obrigatório**): PDF ou DOCX contendo as questões;
+- `gabarito` (**opcional**): PDF com o gabarito oficial. Quando omitido, a Groq resolve as questões com seu conhecimento e sinaliza incertezas no retorno completo.
+
+Sem gabarito, a prova inteira é enviada uma única vez à Groq, até `EVALUATION_BATCH_MAX_CHARS`:
+
+```bash
+curl --location --request POST "$API_URL/corrigirAvaliacao" \
+  --form 'questao=true' \
+  --form 'apenas_nota=true' \
+  --form 'file=@/caminho/questoes.pdf'
+```
+
+Para conferir contra um gabarito oficial, inclua o segundo arquivo:
+
+```bash
+curl --location --request POST "$API_URL/corrigirAvaliacao" \
+  --form 'questao=true' \
+  --form 'apenas_nota=false' \
+  --form 'file=@/caminho/questoes.pdf' \
+  --form 'gabarito=@/caminho/gabarito.pdf'
+```
+
+O campo `resposta` não existe mais e o parâmetro textual `enunciado` também foi removido. A resposta em lote possui `tipo: "questoes"` e uma lista `questoes[]`. Com `apenas_nota=true`, cada item contém `numero` e `correta`; a API calcula `acertos` e `nota` pela soma dos itens corretos. PDFs textuais são extraídos rapidamente com `pdftotext`; PDFs digitalizados usam PP-StructureV3 como fallback com limite de 90 segundos. DOCX é lido a partir de seus parágrafos e tabelas. O limite de cada arquivo segue `MAX_UPLOAD_SIZE_MB`: 5 MB no perfil Lambda e 100 MB no perfil local.
 
 ## 2. Arquitetura e limites
 

@@ -2,7 +2,7 @@ FROM public.ecr.aws/lambda/python:3.12
 
 # PP-StructureV3 usa o motor OCR do Paddle; Tesseract e os modelos locais não
 # fazem parte deste perfil e não são incluídos na imagem.
-RUN dnf install -y libgomp mesa-libGL \
+RUN dnf install -y libgomp mesa-libGL poppler-utils \
     && dnf clean all
 
 COPY requirements ${LAMBDA_TASK_ROOT}/requirements
