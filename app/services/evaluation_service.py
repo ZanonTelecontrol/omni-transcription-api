@@ -216,7 +216,7 @@ class EvaluationService:
             resposta=resposta,
         )
         started = time.perf_counter()
-        raw_response = self._call_groq(messages, apenas_nota)
+        raw_response, usage = self._call_groq(messages, apenas_nota)
         result = self._validate_response(
             raw_response,
             questao=questao,
@@ -224,14 +224,18 @@ class EvaluationService:
             texto=texto,
             resposta=resposta,
         )
+        self._include_token_usage(result, usage)
         elapsed_ms = int((time.perf_counter() - started) * 1000)
         logger.info(
-            "[EvaluationService] tipo=%s apenas_nota=%s model=%s input_chars=%d nota=%.1f tempo=%dms",
+            "[EvaluationService] tipo=%s apenas_nota=%s model=%s input_chars=%d nota=%.1f tokens_entrada=%s tokens_saida=%s tokens_total=%s tempo=%dms",
             "questao" if questao else "redacao",
             apenas_nota,
             get_groq_model(),
             input_chars,
             result["nota"],
+            usage["entrada"] if usage else None,
+            usage["saida"] if usage else None,
+            usage["total"] if usage else None,
             elapsed_ms,
         )
         return result
@@ -257,16 +261,20 @@ class EvaluationService:
 
         messages = self._build_batch_messages(questoes, gabarito, apenas_nota)
         started = time.perf_counter()
-        raw_response = self._call_groq(messages, apenas_nota)
+        raw_response, usage = self._call_groq(messages, apenas_nota)
         result = self._validate_batch_response(raw_response, apenas_nota)
+        self._include_token_usage(result, usage)
         elapsed_ms = int((time.perf_counter() - started) * 1000)
         logger.info(
-            "[EvaluationService] tipo=questoes gabarito=%s apenas_nota=%s model=%s input_chars=%d quantidade=%d tempo=%dms",
+            "[EvaluationService] tipo=questoes gabarito=%s apenas_nota=%s model=%s input_chars=%d quantidade=%d tokens_entrada=%s tokens_saida=%s tokens_total=%s tempo=%dms",
             bool(gabarito),
             apenas_nota,
             get_groq_model(),
             input_chars,
             len(result["questoes"]),
+            usage["entrada"] if usage else None,
+            usage["saida"] if usage else None,
+            usage["total"] if usage else None,
             elapsed_ms,
         )
         return result
@@ -410,7 +418,11 @@ class EvaluationService:
             item["nota"] = round(item["nota"], 1)
         return normalized
 
-    def _call_groq(self, messages: list[dict[str, str]], apenas_nota: bool) -> str:
+    def _call_groq(
+        self,
+        messages: list[dict[str, str]],
+        apenas_nota: bool,
+    ) -> tuple[str, dict[str, int] | None]:
         if not self.is_available:
             raise EvaluationProviderError("EvaluationService não está disponível.")
 
@@ -485,7 +497,36 @@ class EvaluationService:
             raise EvaluationResponseError("Resposta da Groq sem conteúdo válido.") from exc
         if not isinstance(content, str) or not content.strip():
             raise EvaluationResponseError("Resposta da Groq sem conteúdo válido.")
-        return content
+        return content, self._extract_token_usage(response)
+
+    @staticmethod
+    def _extract_token_usage(response: Any) -> dict[str, int] | None:
+        """Normaliza a medição retornada pela Groq sem estimar tokens ausentes."""
+        usage = getattr(response, "usage", None)
+        if usage is None:
+            return None
+
+        def read_count(name: str) -> int | None:
+            value = getattr(usage, name, None)
+            if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                return value
+            return None
+
+        entrada = read_count("prompt_tokens")
+        saida = read_count("completion_tokens")
+        total = read_count("total_tokens")
+        if entrada is None or saida is None:
+            return None
+        return {
+            "entrada": entrada,
+            "saida": saida,
+            "total": total if total is not None else entrada + saida,
+        }
+
+    @staticmethod
+    def _include_token_usage(result: dict[str, Any], usage: dict[str, int] | None) -> None:
+        if usage is not None:
+            result["uso_tokens"] = usage
 
     @staticmethod
     def _validate_response(

@@ -83,6 +83,32 @@ _OPENAPI_REQUEST_BODY = {
     }
 }
 
+_OPENAPI_ESSAY_REQUEST_BODY = {
+    "content": {
+        "application/json": {
+            "schema": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "apenas_nota": {"type": "boolean", "default": False},
+                    "texto": {"type": "string", "description": "Redação a corrigir."},
+                },
+                "required": ["texto"],
+            },
+        },
+        "multipart/form-data": {
+            "schema": {
+                "type": "object",
+                "properties": {
+                    "apenas_nota": {"type": "boolean", "default": False},
+                    "file": {"type": "string", "format": "binary", "description": "PDF ou DOCX com a redação."},
+                },
+                "required": ["file"],
+            },
+        },
+    }
+}
+
 
 def _validation_response(exc: ValidationError) -> JSONResponse:
     return JSONResponse(status_code=422, content={"detail": jsonable_encoder(exc.errors())})
@@ -160,6 +186,51 @@ async def _evaluate_json(request: Request) -> JSONResponse:
         return JSONResponse(status_code=502, content={"success": False, "error": "Resposta inválida do serviço de avaliação."})
 
 
+async def _evaluate_essay_multipart(request: Request) -> JSONResponse:
+    """Extrai uma redação em PDF/DOCX e a corrige como texto simples."""
+    form = await request.form()
+    allowed_fields = {"apenas_nota", "file"}
+    if set(form.keys()) - allowed_fields:
+        return JSONResponse(status_code=422, content={"success": False, "error": "Campos não suportados no formulário."})
+
+    essay_file = form.get("file")
+    if not isinstance(essay_file, UploadFile):
+        return JSONResponse(status_code=422, content={"success": False, "error": "Campo 'file' é obrigatório."})
+
+    try:
+        apenas_nota = _parse_form_bool(form.get("apenas_nota"), name="apenas_nota", default=False)
+    except EvaluationInputError as exc:
+        return JSONResponse(status_code=422, content={"success": False, "error": str(exc)})
+
+    async with evaluation_document_pipeline(essay_file) as essay_context:
+        if essay_context["error"]:
+            return JSONResponse(status_code=400, content={"success": False, "error": essay_context["error"]})
+        try:
+            essay_text = await _uploaded_context(request, essay_context)
+        except EvaluationDocumentError as exc:
+            return JSONResponse(status_code=422, content={"success": False, "error": str(exc)})
+        except EmptyDocumentResultError:
+            return JSONResponse(status_code=422, content={"success": False, "error": "Documento de redação sem texto extraível."})
+        except DocumentAnalysisError:
+            logger.exception("[evaluation-essay] falha ao extrair redação")
+            return JSONResponse(status_code=502, content={"success": False, "error": "Não foi possível extrair o texto da redação."})
+
+        try:
+            result = await asyncio.to_thread(
+                request.app.state.evaluation_service.evaluate,
+                questao=False,
+                apenas_nota=apenas_nota,
+                texto=essay_text,
+            )
+            return JSONResponse(content=result)
+        except EvaluationInputError as exc:
+            return JSONResponse(status_code=400, content={"success": False, "error": str(exc)})
+        except EvaluationProviderError as exc:
+            return _provider_error_response(exc)
+        except EvaluationResponseError:
+            return JSONResponse(status_code=502, content={"success": False, "error": "Resposta inválida do serviço de avaliação."})
+
+
 async def _evaluate_multipart(request: Request) -> JSONResponse:
     form = await request.form()
     allowed_fields = {"questao", "apenas_nota", "file", "gabarito"}
@@ -223,6 +294,25 @@ async def _evaluate_multipart(request: Request) -> JSONResponse:
             return _provider_error_response(exc)
         except EvaluationResponseError:
             return JSONResponse(status_code=502, content={"success": False, "error": "Resposta inválida do serviço de avaliação."})
+
+
+@router.post(
+    "/corrigirRedacao",
+    tags=["Avaliação"],
+    summary="Corrige uma redação em JSON, PDF ou DOCX",
+    openapi_extra={"requestBody": _OPENAPI_ESSAY_REQUEST_BODY},
+)
+async def corrigir_redacao(request: Request) -> JSONResponse:
+    """Corrige uma redação via JSON ou arquivo PDF/DOCX, exclusivamente com Groq."""
+    content_type = request.headers.get("content-type", "").lower()
+    if content_type.startswith("multipart/form-data"):
+        return await _evaluate_essay_multipart(request)
+    if content_type.startswith("application/json"):
+        return await _evaluate_json(request)
+    return JSONResponse(
+        status_code=415,
+        content={"success": False, "error": "Use JSON ou multipart/form-data com o campo 'file'."},
+    )
 
 
 @router.post(

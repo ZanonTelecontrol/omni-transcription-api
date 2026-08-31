@@ -12,6 +12,7 @@ No perfil `APP_RUNTIME=lambda`, a aplicação expõe somente:
 | `POST` | `/analisarDocumento` | Analisa a estrutura do documento com PP-StructureV3 e interpreta o resultado. |
 | `POST` | `/interpretarTexto` | Interpreta texto com Groq e retorna JSON. |
 | `POST` | `/corrigirAvaliacao` | Gera ou confere gabaritos de questões em PDF/DOCX, ou corrige uma redação via JSON, exclusivamente com Groq. |
+| `POST` | `/corrigirRedacao` | Corrige exclusivamente uma redação enviada em JSON, usando Groq. |
 
 A Lambda carrega `DocumentAnalysisService` (PP-StructureV3), `TextService` e `EvaluationService` com Groq. A nova rota de avaliação não usa o fallback local e não altera o comportamento de `/interpretarTexto`. Whisper, Qwen local/Vision, CLIP, Tesseract, Torch/Transformers e os modelos GGUF locais **não** são enviados nem inicializados.
 
@@ -19,12 +20,20 @@ O orçamento de redação usa `EVALUATION_MAX_NEW_TOKENS` (padrão 2048), `EVALU
 
 ### Contrato de `/corrigirAvaliacao`
 
-Para redação, envie JSON com `texto`:
+Para redação, use a rota dedicada `/corrigirRedacao`. Ela aceita JSON com `texto`:
 
 ```bash
-curl --location --request POST "$API_URL/corrigirAvaliacao" \
+curl --location --request POST "$API_URL/corrigirRedacao" \
   --header 'Content-Type: application/json' \
   --data '{"texto":"Os aluno estudou bastante para a prova."}'
+```
+
+Também é possível enviar a redação em PDF ou DOCX no campo obrigatório `file`:
+
+```bash
+curl --location --request POST "$API_URL/corrigirRedacao" \
+  --form 'apenas_nota=false' \
+  --form 'file=@/caminho/redacao.pdf'
 ```
 
 Para múltiplas questões, envie `file` em `multipart/form-data`:
@@ -51,7 +60,7 @@ curl --location --request POST "$API_URL/corrigirAvaliacao" \
   --form 'gabarito=@/caminho/gabarito.pdf'
 ```
 
-O campo `resposta` não existe mais e o parâmetro textual `enunciado` também foi removido. A resposta em lote possui `tipo: "questoes"` e uma lista `questoes[]`. Com `apenas_nota=true`, cada item contém `numero` e `correta`; a API calcula `acertos` e `nota` pela soma dos itens corretos. PDFs textuais são extraídos rapidamente com `pdftotext`; PDFs digitalizados usam PP-StructureV3 como fallback com limite de 90 segundos. DOCX é lido a partir de seus parágrafos e tabelas. O limite de cada arquivo segue `MAX_UPLOAD_SIZE_MB`: 5 MB no perfil Lambda e 100 MB no perfil local.
+O campo `resposta` não existe mais e o parâmetro textual `enunciado` também foi removido. A resposta em lote possui `tipo: "questoes"` e uma lista `questoes[]`. Com `apenas_nota=true`, cada item contém `numero` e `correta`; a API calcula `acertos` e `nota` pela soma dos itens corretos. Em qualquer resposta bem-sucedida de `/corrigirAvaliacao` ou `/corrigirRedacao`, `uso_tokens` informa a medição real retornada pela Groq: `entrada`, `saida` e `total`. PDFs textuais são extraídos rapidamente com `pdftotext`; PDFs digitalizados usam PP-StructureV3 como fallback com limite de 90 segundos. DOCX é lido a partir de seus parágrafos e tabelas. O limite de cada arquivo segue `MAX_UPLOAD_SIZE_MB`: 5 MB no perfil Lambda e 100 MB no perfil local.
 
 ## 2. Arquitetura e limites
 
