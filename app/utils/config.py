@@ -56,6 +56,42 @@ VALID_SERVICE_NAMES = (
 ENV_ENABLED_SERVICES = "ENABLED_SERVICES"
 
 
+DEFAULT_CORS_ALLOWED_ORIGINS = ("http://localhost:4200",)
+
+
+def get_cors_allowed_origins() -> tuple[str, ...]:
+    """
+    Lê `CORS_ALLOWED_ORIGINS` como lista separada por vírgulas de origens
+    exatas (protocolo + host + porta), sem caminho.
+
+    Ausente ou vazio resulta no padrão local `http://localhost:4200`. Um
+    valor presente, mesmo que só contenha entradas inválidas, não usa o
+    padrão silenciosamente: entradas inválidas são descartadas e avisadas
+    no log, e apenas as origens válidas restantes são aplicadas.
+    """
+    raw = os.getenv("CORS_ALLOWED_ORIGINS")
+    if raw is None or not raw.strip():
+        return DEFAULT_CORS_ALLOWED_ORIGINS
+
+    origins: list[str] = []
+    for candidate in raw.split(","):
+        origin = candidate.strip().rstrip("/")
+        if not origin:
+            continue
+        if origin == "*":
+            logger.warning("CORS_ALLOWED_ORIGINS contém '*'; ignorando entrada por ser insegura com credenciais.")
+            continue
+        if not (origin.startswith("http://") or origin.startswith("https://")):
+            logger.warning("CORS_ALLOWED_ORIGINS contém origem inválida (%r); ignorando.", origin)
+            continue
+        origins.append(origin)
+
+    if not origins:
+        logger.warning("CORS_ALLOWED_ORIGINS sem origens válidas; usando padrão %r", DEFAULT_CORS_ALLOWED_ORIGINS)
+        return DEFAULT_CORS_ALLOWED_ORIGINS
+    return tuple(origins)
+
+
 def get_app_runtime() -> str:
     """Retorna o perfil de execução da aplicação."""
     runtime = os.getenv("APP_RUNTIME", "local_audio").strip().lower()

@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.routes.health import router as health_router
@@ -15,7 +16,7 @@ from app.utils.api_token import (
     ensure_api_key_configured,
     register_api_token_exception_handler,
 )
-from app.utils.config import get_enabled_service_names, get_uploads_dir
+from app.utils.config import get_cors_allowed_origins, get_enabled_service_names, get_uploads_dir
 from app.utils.error_handlers import MSG_DOCUMENT_INVALID, MSG_IMAGE_INVALID
 from app.utils.uploads_cleanup import uploads_cleanup_loop
 
@@ -123,6 +124,18 @@ app = FastAPI(
 
 register_api_token_exception_handler(app)
 app.add_middleware(ApiTokenDocsMiddleware)
+# Somente as origens explicitamente listadas em CORS_ALLOWED_ORIGINS (ou o
+# padrão local http://localhost:4200) podem chamar a API a partir de um
+# navegador. Não usamos "*" em allow_origins porque isso permitiria qualquer
+# site remoto. allow_headers="*" apenas libera cabeçalhos de requisição
+# (Accept, Authorization, cabeçalhos customizados do cliente); a origem
+# continua sendo o controle de acesso real.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=list(get_cors_allowed_origins()),
+    allow_methods=["GET", "POST"],
+    allow_headers=["*"],
+)
 
 app.include_router(health_router, tags=["Sistema"])
 if "transcription" in ENABLED_SERVICE_NAMES:
