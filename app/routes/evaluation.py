@@ -328,3 +328,29 @@ async def corrigir_avaliacao(request: Request) -> JSONResponse:
     if content_type.startswith("application/json"):
         return await _evaluate_json(request)
     return JSONResponse(status_code=415, content={"success": False, "error": "Use JSON ou multipart/form-data."})
+
+
+@router.post(
+    "/correcaoTexto",
+    tags=["Avaliação"],
+    summary="Corrige uma avaliação ou redação enviada apenas em JSON",
+)
+async def correcao_texto(request: Request) -> JSONResponse:
+    """Corrige uma avaliação enviada exclusivamente em application/json."""
+    content_type = request.headers.get("content-type", "").lower()
+    if content_type.startswith("application/json"):
+        return await _evaluate_json(request)
+    return JSONResponse(status_code=415, content={"success": False, "error": "Use application/json."})
+
+
+@router.post(
+    "/correcaoDocumento",
+    tags=["Avaliação"],
+    summary="Corrige uma avaliação enviada apenas como documento (PDF/DOCX)",
+)
+async def correcao_documento(request: Request) -> JSONResponse:
+    """Corrige uma avaliação enviada exclusivamente em multipart/form-data."""
+    content_type = request.headers.get("content-type", "").lower()
+    if content_type.startswith("multipart/form-data"):
+        return await _evaluate_multipart(request)
+    return JSONResponse(status_code=415, content={"success": False, "error": "Use multipart/form-data."})

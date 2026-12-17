@@ -216,3 +216,33 @@ def test_bedrock_request_rejection_returns_safe_diagnostic_code() -> None:
     assert result.status_code == 422
     assert result.json()["error_code"] == "bedrock_request_rejected"
     assert "excede a capacidade" not in result.json()["error"]
+
+
+def test_correcao_texto_accepts_only_json() -> None:
+    client, _, _ = _client_with_response(
+        '{"tipo":"redacao","nota":9.0,"texto_corrigido":"Os alunos estudam.","avaliacao":{"pontos_positivos":["Bom"],"pontos_a_melhorar":[]},"correcoes":[]}'
+    )
+
+    ok_resp = client.post("/correcaoTexto", json={"texto": "Os aluno estudam."})
+    assert ok_resp.status_code == 200
+    assert ok_resp.json()["nota"] == 9.0
+
+    rejected = client.post("/correcaoTexto", files={"file": _question_files()["file"]})
+    assert rejected.status_code == 415
+
+
+def test_correcao_documento_accepts_only_multipart() -> None:
+    client, _, _ = _client_with_response(
+        '{"tipo":"questoes","questoes":[{"numero":1,"correta":true}]}'
+    )
+
+    ok_resp = client.post(
+        "/correcaoDocumento",
+        data={"questao": "true", "apenas_nota": "true"},
+        files=_question_files(),
+    )
+    assert ok_resp.status_code == 200
+    assert ok_resp.json()["acertos"] == 1
+
+    rejected = client.post("/correcaoDocumento", json={"texto": "texto"})
+    assert rejected.status_code == 415

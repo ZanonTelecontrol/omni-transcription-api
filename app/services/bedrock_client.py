@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from contextvars import ContextVar, Token
 import logging
+import mimetypes
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -126,8 +128,12 @@ class BedrockClient:
         model: str | None = None,
         timeout_seconds: float | None = None,
         auth_token: str | None = None,
+        file_path: str | Path | None = None,
+        file_bytes: bytes | None = None,
+        file_name: str | None = None,
+        ocr: bool | None = None,
     ) -> Any:
-        """Envia requisição para `POST /ai/process` usando o Bearer token do cliente."""
+        """Envia requisição para `POST /ai/process` (JSON ou multipart com arquivo)."""
         token = (auth_token or get_current_bedrock_token() or "").strip()
         if not token:
             raise BedrockAuthError(
@@ -151,22 +157,37 @@ class BedrockClient:
             body["maxTokens"] = max_tokens
         if temperature is not None:
             body["temperature"] = temperature
+        if ocr is not None:
+            body["ocr"] = "t" if ocr else "f"
         selected_model = model or self._model
         if selected_model:
             body["model"] = selected_model
 
         url = f"{self._base_url}/ai/process"
         timeout = timeout_seconds if timeout_seconds is not None else self._timeout_seconds
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json",
+        }
+
         try:
-            response = self._http_client.post(
-                url,
-                headers={
-                    "Authorization": f"Bearer {token}",
-                    "Accept": "application/json",
-                },
-                json=body,
-                timeout=timeout,
-            )
+            if file_path is not None or file_bytes is not None:
+                raw_bytes, resolved_name, mime = self._resolve_upload(file_path, file_bytes, file_name)
+                form_data = {k: str(v) for k, v in body.items()}
+                response = self._http_client.post(
+                    url,
+                    headers=headers,
+                    data=form_data,
+                    files={"file": (resolved_name, raw_bytes, mime)},
+                    timeout=timeout,
+                )
+            else:
+                response = self._http_client.post(
+                    url,
+                    headers=headers,
+                    json=body,
+                    timeout=timeout,
+                )
         except httpx.TimeoutException as exc:
             raise BedrockTimeoutError(
                 "Bedrock API excedeu o tempo limite.",
@@ -187,6 +208,23 @@ class BedrockClient:
                 error_code="bedrock_invalid_response",
             )
         return data["output"]
+
+    @staticmethod
+    def _resolve_upload(
+        file_path: str | Path | None,
+        file_bytes: bytes | None,
+        file_name: str | None,
+    ) -> tuple[bytes, str, str]:
+        if file_bytes is not None:
+            resolved_name = file_name or "arquivo.jpg"
+            raw_bytes = file_bytes
+        else:
+            path = Path(file_path)  # type: ignore[arg-type]
+            resolved_name = file_name or path.name
+            raw_bytes = path.read_bytes()
+
+        mime, _ = mimetypes.guess_type(resolved_name)
+        return raw_bytes, resolved_name, mime or "application/octet-stream"
 
     @staticmethod
     def _raise_for_status(response: httpx.Response) -> None:

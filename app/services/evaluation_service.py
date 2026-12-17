@@ -8,7 +8,7 @@ import math
 import time
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, StrictBool, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator
 
 from app.services.bedrock_client import (
     BedrockApiError,
@@ -55,7 +55,7 @@ class EvaluationResponseError(RuntimeError):
 
 
 class _StrictOutput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="ignore")
 
 
 class _NoteOnlyOutput(_StrictOutput):
@@ -81,12 +81,19 @@ class _EssayAssessment(_StrictOutput):
 
 
 class _EssayReview(_StrictOutput):
-    tipo: Literal["redacao"]
+    tipo: Literal["redacao"] = "redacao"
     nota: float
-    texto_original: str
+    texto_original: str = ""
     texto_corrigido: str
     avaliacao: _EssayAssessment
-    correcoes: list[_Correction]
+    correcoes: list[_Correction] = Field(default_factory=list)
+
+    @field_validator("tipo", mode="before")
+    @classmethod
+    def normalize_tipo(cls, value: Any) -> str:
+        if isinstance(value, str) and value.strip().lower() in {"redacao", "redação"}:
+            return "redacao"
+        return "redacao" if value is None else str(value)
 
     @field_validator("nota")
     @classmethod
@@ -343,9 +350,10 @@ class EvaluationService:
                     "Avalie ortografia, gramática, acentuação, concordância, regência, pontuação, clareza, "
                     "coesão, coerência, organização, períodos, repetição, vocabulário, formalidade e desenvolvimento. "
                     "Use critérios consistentes aproximados: gramática 20%, coesão/coerência 25%, clareza/organização 20%, "
-                    "desenvolvimento 25% e vocabulário 10%. Retorne exclusivamente um objeto JSON com as chaves "
-                    "'tipo', 'nota', 'texto_original', 'texto_corrigido', 'avaliacao' e 'correcoes'. "
-                    "Em avaliacao use apenas 'pontos_positivos' e 'pontos_a_melhorar', ambos arrays. "
+                    "desenvolvimento 25% e vocabulário 10%. Retorne exclusivamente um objeto JSON no formato:\n"
+                    '{"tipo": "redacao", "nota": 0.0, "texto_original": "...", "texto_corrigido": "...", '
+                    '"avaliacao": {"pontos_positivos": ["..."], "pontos_a_melhorar": ["..."]}, '
+                    '"correcoes": [{"trecho_original": "...", "trecho_corrigido": "...", "tipo": "..."}]}.\n'
                     "Liste somente correções relevantes, não cada vírgula alterada."
                 )
             user_prompt = (
@@ -410,7 +418,8 @@ class EvaluationService:
                 return normalized
             result = _BatchReview.model_validate(payload)
         except (TypeError, json.JSONDecodeError, ValidationError, ValueError) as exc:
-            raise EvaluationResponseError("A Groq retornou uma estrutura de questões inválida.") from exc
+            logger.warning("[EvaluationService] estrutura de questões inválida: %s", exc)
+            raise EvaluationResponseError("A Bedrock API retornou uma estrutura de questões inválida.") from exc
 
         normalized = result.model_dump()
         for item in normalized["questoes"]:
@@ -528,7 +537,8 @@ class EvaluationService:
         try:
             payload = json.loads(raw_response)
         except (TypeError, json.JSONDecodeError) as exc:
-            raise EvaluationResponseError("A Groq retornou JSON inválido.") from exc
+            logger.warning("[EvaluationService] JSON inválido retornado: %s", exc)
+            raise EvaluationResponseError("A Bedrock API retornou JSON inválido.") from exc
 
         try:
             if apenas_nota:
@@ -546,4 +556,5 @@ class EvaluationService:
             normalized["texto_original"] = texto
             return normalized
         except (ValidationError, TypeError, ValueError) as exc:
-            raise EvaluationResponseError("A Groq retornou uma estrutura de avaliação inválida.") from exc
+            logger.warning("[EvaluationService] estrutura de avaliação inválida: %s", exc)
+            raise EvaluationResponseError("A Bedrock API retornou uma estrutura de avaliação inválida.") from exc

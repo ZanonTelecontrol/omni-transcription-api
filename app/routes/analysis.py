@@ -4,6 +4,12 @@ from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import JSONResponse
 from typing import Annotated
 
+from app.services.bedrock_client import BedrockAuthError
+from app.services.double_validation_service import (
+    get_bedrock_client_from_request,
+    parse_ia_flag,
+    validate_ocr_with_bedrock,
+)
 from app.utils.document_extractor import extract_documents
 from app.utils.error_handlers import image_error_response
 from app.utils.image_type import classify_image_type
@@ -19,6 +25,7 @@ async def extrair_texto_imagem(
     request: Request,
     image: UploadFile | None = File(default=None),
     usar_safety: Annotated[str | None, Form()] = None,
+    IA: Annotated[str | None, Form()] = None,
 ) -> JSONResponse:
     """
     POST /extrairTextoImagem
@@ -44,6 +51,11 @@ async def extrair_texto_imagem(
             texto = request.app.state.ocr_service.extract_text(str(temp_path))
             logger.info("OCR concluído: comprimento=%d", len(texto))
 
+            use_ia = parse_ia_flag(IA, default=True)
+            if use_ia:
+                bedrock_client = get_bedrock_client_from_request(request)
+                texto = validate_ocr_with_bedrock(bedrock_client, temp_path, texto)
+
             documentos = extract_documents(texto)
             tipo = classify_image_type(texto, documentos, get_ocr_document_min_chars())
 
@@ -56,8 +68,11 @@ async def extrair_texto_imagem(
                 "cnpj": documentos.get("cnpj", []),
                 "rg": documentos.get("rg", []),
                 "cartao": documentos.get("cartao", []),
+                "dupla_validacao": use_ia,
             })
 
+    except BedrockAuthError:
+        raise
     except Exception:
         logger.exception("Falha no processamento pós-gate")
         return image_error_response(500)

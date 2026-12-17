@@ -6,6 +6,12 @@ from typing import Annotated
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import JSONResponse
 
+from app.services.bedrock_client import BedrockAuthError
+from app.services.double_validation_service import (
+    get_bedrock_client_from_request,
+    parse_ia_flag,
+    validate_classification_with_bedrock,
+)
 from app.utils.error_handlers import image_error_response
 from app.utils.upload_handler import image_pipeline
 
@@ -24,6 +30,7 @@ async def classificar_imagem(
     tasks: Annotated[str | None, Form()] = None,
     threshold: Annotated[float | None, Form()] = None,
     usar_safety: Annotated[str | None, Form()] = None,
+    IA: Annotated[str | None, Form()] = None,
 ) -> JSONResponse:
     """
     POST /classificarImagem
@@ -66,10 +73,21 @@ async def classificar_imagem(
                 task_list,
                 threshold=threshold,
             )
+            use_ia = parse_ia_flag(IA, default=True)
+            if use_ia:
+                bedrock_client = get_bedrock_client_from_request(request)
+                resultado = validate_classification_with_bedrock(
+                    bedrock_client,
+                    ctx["temp_path"],
+                    task_list,
+                    resultado,
+                )
 
         logger.info("[T1] classificação concluída: %dms | resultado=%s", _ms(t0), resultado)
-        return JSONResponse(content={"success": True, "sensivel": False, "resultado": resultado})
+        return JSONResponse(content={"success": True, "sensivel": False, "resultado": resultado, "dupla_validacao": use_ia})
 
+    except BedrockAuthError:
+        raise
     except Exception:
         logger.exception("Falha no processamento de classificação")
         return image_error_response(500)

@@ -41,7 +41,11 @@ def analysis_client(mock_safety_service: MagicMock, mock_ocr_service: MagicMock)
 
 
 def _post(client: TestClient):
-    return client.post(ENDPOINT, files={"image": ("photo.jpg", VALID_JPEG, "image/jpeg")})
+    return client.post(
+        ENDPOINT,
+        data={"IA": "false"},
+        files={"image": ("photo.jpg", VALID_JPEG, "image/jpeg")},
+    )
 
 
 def _temporary_file_mocks():
@@ -61,7 +65,7 @@ def test_success_with_document_returns_tipo_documento(analysis_client: TestClien
     assert response.json() == {
         "success": True, "sensivel": False, "tipo": "documento",
         "texto": "CPF: 123.456.789-09", "cpf": ["12345678909"],
-        "cnpj": [], "rg": [], "cartao": [],
+        "cnpj": [], "rg": [], "cartao": [], "dupla_validacao": False,
     }
     extract.assert_called_once_with("CPF: 123.456.789-09")
 
