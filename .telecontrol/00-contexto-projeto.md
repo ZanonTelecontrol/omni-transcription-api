@@ -49,13 +49,15 @@ Não aplicável.
 | Variavel | Descricao | Exemplo local |
 |----------|-----------|---------------|
 | WHISPER_MODEL | Modelo faster-whisper (`tiny`/`base`/`small`/…) | `base` |
-| APP_RUNTIME | Perfil: `local` (todos os serviços), `local_audio` (só transcrição/Whisper), `lambda`, `lambda_api`, `lambda_worker`. **Padrão (ausente ou inválido): `local_audio`** (API legada não usada; produto focado em áudio) | `local_audio` |
+| APP_RUNTIME | Perfil: `local` (todos os serviços), `local_audio` (só transcrição/Whisper), `lambda`, `lambda_api`, `lambda_worker`. **Padrão (ausente ou inválido): `local_audio`** | `local_audio` |
 | UPLOADS_DIR / MAX_UPLOAD_SIZE_MB | Padrões em `local_audio`: `/tmp/uploads` e 25 MB (`local`: `uploads` e 100 MB; Lambda: `/tmp/uploads` e 5 MB). Limite configurável de 1 a 100 MB | `/tmp/uploads` / `25` |
-| ENABLED_SERVICES | Opcional, lista separada por vírgula; só vale em `local`/`local_audio` (Lambda ignora). Válidos: transcription, safety, ocr, document_analysis, vision, classification, text, async_jobs. Desconhecidos são ignorados com aviso | `transcription` |
+| ENABLED_SERVICES | Opcional, lista separada por vírgula; só vale em `local`/`local_audio` (Lambda ignora). Válidos: transcription, safety, ocr, document_analysis, vision, classification, text, async_jobs | `transcription` |
 | UPLOADS_CLEANUP_INTERVAL_SECONDS | Intervalo da limpeza periódica de uploads (0 = só no startup) | `1800` |
 | UPLOADS_CLEANUP_MAX_AGE_SECONDS | Idade mínima (mtime) para remover órfãos em UPLOADS_DIR | `3600` |
-| GROQ_API_KEY | Usado pelo backend de texto (legado multimodal) | valor pessoal, nunca versionar |
+| BEDROCK_API_URL | URL base da Bedrock API | https://apia.telecontrol.com.br/api/v1 |
+| BEDROCK_MODEL | Modelo opcional na Bedrock API | (opcional) |
 
+> **Autenticação Bedrock:** `access_key` e `secret_key` não ficam no `.env`; o cliente envia em `POST /login` para gerar o Bearer token (válido por 1h) e envia `Authorization: Bearer <token>` nas demais rotas.
 Variaveis ficam no `.env` na raiz (gitignored). Nunca commitar valores.
 
 ## Servidor de Producao
@@ -77,27 +79,21 @@ app/            codigo da API (FastAPI; transcrição + serviços legados de mí
 tests/          unit/, integration/, property/
 requirements/   dependencias por perfil
 scripts/        benchmarks locais
-docs/           documentacao do projeto
-template.yaml   infraestrutura AWS SAM (legado documentos)
+docs/           documentacao tecnica
+template.yaml   deploy AWS Lambda (legado)
 ```
 
-## Particularidades
-
-- Direcao de produto (2026-12-02): especializar em **transcrição de áudio PT-BR**; imagem via outros endpoints Telecontrol.
-- Cadastro Cérebro no `apia` e apenas vínculo — **não** hospedagem.
-- Modelos Hugging Face baixados no primeiro uso quando servicos locais estao habilitados.
-
-## Integracoes Externas
+## Integrações Externas
 
 | Servico | Uso | Docs |
 |---------|-----|------|
 | faster-whisper | Transcrição local | `docs/api/documentacao-tecnica.md` |
-| Groq | Interpretação de texto (legado) | documentacao tecnica |
+| Bedrock API | Interpretação de texto, NF-OCR, visão e conversa | `POST /login` + `Authorization: Bearer` |
 | AWS | Deploy Lambda documentos (legado) | `template.yaml` |
 
 ## Comandos Uteis
 
 | Acao | Comando |
 |------|---------|
-| Rodar testes | `pytest` (ou `pytest tests/unit/`) |
-| Servidor local | `.venv/bin/python -m uvicorn app.main:app --port 8000` |
+| Rodar testes | `.venv/bin/pytest` |
+| Servidor local | `.venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port 8000` |

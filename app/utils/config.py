@@ -506,11 +506,14 @@ def get_clip_threshold() -> float:
 # TextService
 # ---------------------------------------------------------------------------
 
-_TEXT_BACKENDS = frozenset({"groq", "local"})
+_TEXT_BACKENDS = frozenset({"bedrock", "local"})
 
 
 def _get_text_backend_env(name: str, default: str) -> str:
     value = os.getenv(name, default).strip().lower()
+    if value == "groq":
+        logger.warning("%s='groq' foi substituído por 'bedrock'; usando 'bedrock'.", name)
+        return "bedrock"
     if value not in _TEXT_BACKENDS:
         logger.warning("%s inválido (%r), usando padrão %s", name, value, default)
         return default
@@ -518,8 +521,8 @@ def _get_text_backend_env(name: str, default: str) -> str:
 
 
 def get_text_backend() -> str:
-    """Backend primário: Groq ou modelo local."""
-    return _get_text_backend_env("TEXT_BACKEND", "groq")
+    """Backend primário: Bedrock API ou modelo local."""
+    return _get_text_backend_env("TEXT_BACKEND", "bedrock")
 
 
 def get_text_fallback_backend() -> str:
@@ -615,6 +618,26 @@ def get_text_dynamic_tokens() -> bool:
         return False
     logger.warning("TEXT_DYNAMIC_TOKENS inválido (%r), usando padrão true", raw)
     return True
+
+
+def get_bedrock_api_url() -> str:
+    return os.getenv("BEDROCK_API_URL", "https://apia.telecontrol.com.br/api/v1").strip().rstrip("/")
+
+
+def get_bedrock_model() -> str | None:
+    model = os.getenv("BEDROCK_MODEL", "").strip()
+    return model or None
+
+
+def get_bedrock_timeout_seconds() -> int:
+    raw = os.getenv("BEDROCK_TIMEOUT_SECONDS") or os.getenv("EVALUATION_GROQ_TIMEOUT_SECONDS")
+    if raw is None:
+        return 120
+    value = _parse_int(raw)
+    if value is None or not 10 <= value <= 300:
+        logger.warning("BEDROCK_TIMEOUT_SECONDS fora do intervalo [10, 300]; usando 120")
+        return 120
+    return value
 
 
 def get_groq_model() -> str:

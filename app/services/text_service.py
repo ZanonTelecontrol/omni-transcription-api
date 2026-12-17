@@ -1,25 +1,31 @@
-"""Interpretação de texto via Groq ou Qwen local em CPU."""
+"""Interpretação de texto via Bedrock API ou Qwen local em CPU."""
 
 import json
 import logging
-import os
 import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from groq import APIConnectionError, APITimeoutError
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 # Torch e Transformers são necessários apenas para o fallback local. Mantê-los
-# preguiçosos evita incluí-los na imagem Lambda, que usa somente Groq.
+# preguiçosos evita incluí-los na imagem Lambda, que usa somente Bedrock API.
 torch = None
 AutoModelForCausalLM = None
 AutoTokenizer = None
 
+from app.services.bedrock_client import (
+    BedrockAuthError,
+    BedrockClient,
+    BedrockConnectionError,
+    BedrockTimeoutError,
+)
 from app.utils.config import (
-    get_groq_model,
+    get_bedrock_api_url,
+    get_bedrock_model,
+    get_bedrock_timeout_seconds,
     get_text_backend,
     get_text_fallback_backend,
     get_text_dynamic_tokens,
@@ -139,7 +145,7 @@ class TextService:
     def __init__(self) -> None:
         self._primary_backend = get_text_backend()
         self._fallback_backend = get_text_fallback_backend()
-        self._groq_client = None
+        self._bedrock_client: BedrockClient | None = None
         self._local_runtime = get_text_local_runtime()
         self._local_lock = threading.Lock()
         self._model: Any | None = None
@@ -166,22 +172,25 @@ class TextService:
             raise RuntimeError("Fallback de texto indisponível: " + "; ".join(errors))
 
     def _load_backend(self, backend: str) -> None:
-        if backend == "groq":
-            self._load_groq()
+        if backend == "bedrock":
+            self._load_bedrock()
             return
         if backend == "local":
             self._load_local()
             return
-        raise RuntimeError("Backend de texto deve ser 'groq' ou 'local'.")
+        raise RuntimeError("Backend de texto deve ser 'bedrock' ou 'local'.")
 
-    def _load_groq(self) -> None:
-        from groq import Groq
-
-        api_key = os.getenv("GROQ_API_KEY", "").strip()
-        if not api_key:
-            raise RuntimeError("GROQ_API_KEY não configurada. Adicione a chave no .env.")
-        self._groq_client = Groq(api_key=api_key)
-        logger.info("TextService inicializado (backend=groq | modelo=%s).", get_groq_model())
+    def _load_bedrock(self) -> None:
+        self._bedrock_client = BedrockClient(
+            base_url=get_bedrock_api_url(),
+            model=get_bedrock_model(),
+            timeout_seconds=get_bedrock_timeout_seconds(),
+        )
+        logger.info(
+            "TextService inicializado (backend=bedrock | url=%s | modelo=%s).",
+            get_bedrock_api_url(),
+            get_bedrock_model() or "padrão",
+        )
 
     def _configure_torch_threads(self) -> tuple[int, int]:
         threads = get_text_num_threads()
@@ -243,13 +252,38 @@ class TextService:
         max_tokens: int | None = None,
         repeat_penalty: float | None = None,
     ) -> str:
+        return self._run_with_fallback(
+            lambda backend: self._interpret_backend(backend, text, max_tokens, repeat_penalty)
+        )
+
+    def interpret_with_prompt(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        max_tokens: int | None = None,
+        repeat_penalty: float | None = None,
+        expect_json_object: bool = True,
+    ) -> str:
+        """Executa o backend de texto configurado com prompts customizados."""
+        return self._run_with_fallback(
+            lambda backend: self._interpret_backend_with_prompt(
+                backend,
+                system_prompt,
+                user_prompt,
+                max_tokens,
+                repeat_penalty,
+                expect_json_object,
+            )
+        )
+
+    def _run_with_fallback(self, runner) -> str:
         if not self.is_available:
             raise RuntimeError("TextService não disponível.")
 
         try:
-            return self._interpret_backend(
-                self._primary_backend, text, max_tokens, repeat_penalty
-            )
+            return runner(self._primary_backend)
+        except BedrockAuthError:
+            raise
         except Exception as primary_exc:
             if self._fallback_backend == self._primary_backend:
                 raise
@@ -260,9 +294,7 @@ class TextService:
                 self._fallback_backend,
             )
             try:
-                return self._interpret_backend(
-                    self._fallback_backend, text, max_tokens, repeat_penalty
-                )
+                return runner(self._fallback_backend)
             except Exception as fallback_exc:
                 raise RuntimeError(
                     f"Falha nos backends de texto: primário={primary_exc}; fallback={fallback_exc}"
@@ -275,49 +307,99 @@ class TextService:
         max_tokens: int | None,
         repeat_penalty: float | None,
     ) -> str:
-        if backend == "groq":
+        if backend == "bedrock":
             limit = max_tokens if max_tokens is not None else get_text_max_tokens()
-            return self._interpret_groq(text, limit)
+            return self._interpret_bedrock(text, limit)
         if backend == "local":
             limit = get_text_local_max_tokens()
             if self._local_runtime == "llamacpp":
                 return self._interpret_llamacpp(text, limit, max_tokens, repeat_penalty)
-            return self._interpret_transformers(text, max_tokens if max_tokens is not None else limit)
+            return self._interpret_transformers(
+                _SYSTEM_PROMPT,
+                _USER_PROMPT_TEMPLATE.format(text=text),
+                max_tokens if max_tokens is not None else limit,
+            )
         raise RuntimeError(f"Backend de texto inválido: {backend}")
 
-    def _interpret_groq(self, text: str, max_tokens: int) -> str:
-        try:
-            return self._call_groq(get_groq_model(), text, max_tokens)
-        except Exception as exc:
-            raise ValueError(f"Erro na chamada ao Groq: {exc}") from exc
+    def _interpret_backend_with_prompt(
+        self,
+        backend: str,
+        system_prompt: str,
+        user_prompt: str,
+        max_tokens: int | None,
+        repeat_penalty: float | None,
+        expect_json_object: bool = True,
+    ) -> str:
+        if backend == "bedrock":
+            limit = max_tokens if max_tokens is not None else get_text_max_tokens()
+            try:
+                return self._call_bedrock(
+                    system_prompt, user_prompt, limit, expect_json_object
+                )
+            except BedrockAuthError:
+                raise
+            except Exception as exc:
+                raise ValueError(f"Erro na chamada à Bedrock API: {exc}") from exc
+        if backend == "local":
+            limit = get_text_local_max_tokens()
+            if self._local_runtime == "llamacpp":
+                return self._interpret_llamacpp_with_prompt(
+                    system_prompt, user_prompt, limit, max_tokens, repeat_penalty, expect_json_object
+                )
+            return self._interpret_transformers(
+                system_prompt, user_prompt, max_tokens if max_tokens is not None else limit
+            )
+        raise RuntimeError(f"Backend de texto inválido: {backend}")
 
-    @retry(retry=retry_if_exception_type((APIConnectionError, APITimeoutError)), stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=1, max=8), reraise=True)
-    def _call_groq(self, model: str, text: str, max_tokens: int) -> str:
-        response = self._groq_client.chat.completions.create(
-            model=model,
-            messages=[{"role": "system", "content": _SYSTEM_PROMPT}, {"role": "user", "content": _USER_PROMPT_TEMPLATE.format(text=text)}],
-            max_completion_tokens=max_tokens,
-            reasoning_effort="low",
-            response_format={"type": "json_object"},
+    def _interpret_bedrock(self, text: str, max_tokens: int) -> str:
+        try:
+            return self._call_bedrock(
+                _SYSTEM_PROMPT,
+                _USER_PROMPT_TEMPLATE.format(text=text),
+                max_tokens,
+                True,
+            )
+        except BedrockAuthError:
+            raise
+        except Exception as exc:
+            raise ValueError(f"Erro na chamada à Bedrock API: {exc}") from exc
+
+    @retry(retry=retry_if_exception_type((BedrockConnectionError, BedrockTimeoutError)), stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=1, max=8), reraise=True)
+    def _call_bedrock(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        max_tokens: int,
+        expect_json_object: bool = True,
+    ) -> str:
+        if self._bedrock_client is None:
+            raise RuntimeError("BedrockClient não inicializado.")
+        output = self._bedrock_client.process_ai(
+            prompt=user_prompt,
+            system=system_prompt,
+            expect_json=expect_json_object,
+            max_tokens=max_tokens,
             temperature=0.1,
         )
-        choice = response.choices[0]
-        if choice.finish_reason == "length":
-            raise RuntimeError("Resposta do Groq truncada ao atingir o limite de tokens.")
-        result = choice.message.content or ""
-        logger.info("Groq respondeu: modelo=%s | input=%d | output=%d tokens | término=%s", model, response.usage.prompt_tokens, response.usage.completion_tokens, choice.finish_reason)
+        if isinstance(output, (dict, list)):
+            result = json.dumps(output, ensure_ascii=False)
+        else:
+            result = str(output or "")
+        logger.info("Bedrock API respondeu: chars=%d", len(result))
         return result
 
     def _interpret_local(self, text: str, max_tokens: int) -> str:
-        return self._interpret_llamacpp(text, get_text_local_max_tokens(), max_tokens) if self._local_runtime == "llamacpp" else self._interpret_transformers(text, max_tokens)
+        user_prompt = _USER_PROMPT_TEMPLATE.format(text=text)
+        if self._local_runtime == "llamacpp":
+            return self._interpret_llamacpp(_SYSTEM_PROMPT, user_prompt, get_text_local_max_tokens(), max_tokens)
+        return self._interpret_transformers(_SYSTEM_PROMPT, user_prompt, max_tokens)
 
-    def _build_llamacpp_prompt(self, text: str) -> str:
-        user_content = _USER_PROMPT_TEMPLATE.format(text=text)
-        return f"<|im_start|>system\n{_SYSTEM_PROMPT}<|im_end|>\n<|im_start|>user\n{user_content}<|im_end|>\n<|im_start|>assistant\n"
+    def _build_llamacpp_prompt(self, system_prompt: str, user_prompt: str) -> str:
+        return f"<|im_start|>system\n{system_prompt}<|im_end|>\n<|im_start|>user\n{user_prompt}<|im_end|>\n<|im_start|>assistant\n"
 
-    def _interpret_transformers(self, text: str, max_tokens: int) -> str:
+    def _interpret_transformers(self, system_prompt: str, user_prompt: str, max_tokens: int) -> str:
         total_started = time.perf_counter()
-        prompt = self._tokenizer.apply_chat_template([{"role": "system", "content": _SYSTEM_PROMPT}, {"role": "user", "content": _USER_PROMPT_TEMPLATE.format(text=text)}], tokenize=False, add_generation_prompt=True)
+        prompt = self._tokenizer.apply_chat_template([{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}], tokenize=False, add_generation_prompt=True)
         tokenize_started = time.perf_counter()
         inputs = self._tokenizer(prompt, return_tensors="pt")
         tokenize_ms = (time.perf_counter() - tokenize_started) * 1000
@@ -343,41 +425,61 @@ class TextService:
         manual_max_tokens: int | None,
         repeat_penalty: float | None = None,
     ) -> str:
+        return self._interpret_llamacpp_with_prompt(
+            _SYSTEM_PROMPT,
+            _USER_PROMPT_TEMPLATE.format(text=text),
+            configured_max_tokens,
+            manual_max_tokens,
+            repeat_penalty,
+            True,
+        )
+
+    def _interpret_llamacpp_with_prompt(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        configured_max_tokens: int,
+        manual_max_tokens: int | None,
+        repeat_penalty: float | None = None,
+        expect_json_object: bool = True,
+    ) -> str:
         total_started = time.perf_counter()
-        prompt = self._build_llamacpp_prompt(text)
+        prompt = self._build_llamacpp_prompt(system_prompt, user_prompt)
         tokenize_started = time.perf_counter()
         prompt_tokens = self._llama_model.tokenize(prompt.encode("utf-8"), add_bos=False)
         tokenize_ms = (time.perf_counter() - tokenize_started) * 1000
         input_tokens = len(prompt_tokens)
-        budget = calculate_token_budget(len(text), input_tokens, self._local_context_size, configured_max_tokens, manual_max_tokens, get_text_dynamic_tokens())
+        budget = calculate_token_budget(len(user_prompt), input_tokens, self._local_context_size, configured_max_tokens, manual_max_tokens, get_text_dynamic_tokens())
         effective_repeat_penalty = get_text_local_repeat_penalty(repeat_penalty)
-        logger.info("[TextService local] runtime=llamacpp model=%s input_chars=%d input_tokens=%d context_size=%d dynamic_max_tokens=%d configured_max_tokens=%d available_output_tokens=%d effective_max_tokens=%d repeat_penalty=%.2f threads=%d", get_text_local_model(), len(text), input_tokens, self._local_context_size, budget.dynamic_max_tokens, budget.configured_max_tokens, budget.available_output_tokens, budget.effective_max_tokens, effective_repeat_penalty, get_text_num_threads())
+        logger.info("[TextService local] runtime=llamacpp model=%s input_chars=%d input_tokens=%d context_size=%d dynamic_max_tokens=%d configured_max_tokens=%d available_output_tokens=%d effective_max_tokens=%d repeat_penalty=%.2f threads=%d", get_text_local_model(), len(user_prompt), input_tokens, self._local_context_size, budget.dynamic_max_tokens, budget.configured_max_tokens, budget.available_output_tokens, budget.effective_max_tokens, effective_repeat_penalty, get_text_num_threads())
         lock_started = time.perf_counter()
         with self._local_lock:
             lock_wait_ms = (time.perf_counter() - lock_started) * 1000
             generation_started = time.perf_counter()
-            response = self._llama_model.create_completion(
-                prompt=prompt_tokens,
-                max_tokens=budget.effective_max_tokens,
-                temperature=0.0,
-                top_p=1.0,
-                repeat_penalty=effective_repeat_penalty,
-                grammar=self._json_grammar,
-            )
+            completion_kwargs: dict[str, Any] = {
+                "prompt": prompt_tokens,
+                "max_tokens": budget.effective_max_tokens,
+                "temperature": 0.0,
+                "top_p": 1.0,
+                "repeat_penalty": effective_repeat_penalty,
+            }
+            if expect_json_object:
+                completion_kwargs["grammar"] = self._json_grammar
+            response = self._llama_model.create_completion(**completion_kwargs)
             generation_ms = (time.perf_counter() - generation_started) * 1000
         choice = response["choices"][0]
         result = choice["text"] or ""
         output_tokens = len(self._llama_model.tokenize(result.encode("utf-8"), add_bos=False))
         raw_finish_reason = choice.get("finish_reason", "unknown")
         finish_reason = "eos" if raw_finish_reason in {"stop", "eos"} else "max_tokens" if raw_finish_reason == "length" else raw_finish_reason
-        if finish_reason == "max_tokens":
+        if finish_reason == "max_tokens" and expect_json_object:
             repaired = repair_truncated_json_object(result)
             if repaired is not None:
                 logger.warning(
                     "[TextService local] saída atingiu o limite; JSON fechado no último campo completo."
                 )
                 result = repaired
-        self._log_local_metrics(input_tokens, output_tokens, budget.effective_max_tokens, total_started, tokenize_ms, lock_wait_ms, generation_ms, 0.0, context_size=self._local_context_size, available_output_tokens=budget.available_output_tokens, dynamic_max_tokens=budget.dynamic_max_tokens, configured_max_tokens=budget.configured_max_tokens, finish_reason=finish_reason, input_chars=len(text))
+        self._log_local_metrics(input_tokens, output_tokens, budget.effective_max_tokens, total_started, tokenize_ms, lock_wait_ms, generation_ms, 0.0, context_size=self._local_context_size, available_output_tokens=budget.available_output_tokens, dynamic_max_tokens=budget.dynamic_max_tokens, configured_max_tokens=budget.configured_max_tokens, finish_reason=finish_reason, input_chars=len(user_prompt))
         return result
 
     def _log_local_metrics(self, input_tokens: int, output_tokens: int, max_tokens: int, total_started: float, tokenize_ms: float, lock_wait_ms: float, generation_ms: float, decode_ms: float, *, context_size: int | None = None, available_output_tokens: int | None = None, dynamic_max_tokens: int | None = None, configured_max_tokens: int | None = None, finish_reason: str = "unknown", input_chars: int | None = None) -> None:
@@ -386,8 +488,8 @@ class TextService:
         logger.info("[TextService local] input_chars=%s input_tokens=%d output_tokens=%d context_size=%s available_output_tokens=%s dynamic_max_tokens=%s configured_max_tokens=%s effective_max_tokens=%d tempo_ms=%.1f tokens_por_segundo=%.2f finish_reason=%s tokenizacao_ms=%.1f espera_lock_ms=%.1f geracao_ms=%.1f decode_ms=%.1f", input_chars, input_tokens, output_tokens, context_size, available_output_tokens, dynamic_max_tokens, configured_max_tokens, max_tokens, total_ms, tokens_per_second, finish_reason, tokenize_ms, lock_wait_ms, generation_ms, decode_ms)
 
     def _is_backend_available(self, backend: str) -> bool:
-        if backend == "groq":
-            return self._groq_client is not None
+        if backend == "bedrock":
+            return self._bedrock_client is not None
         if backend == "local":
             return self._llama_model is not None if self._local_runtime == "llamacpp" else self._model is not None and self._tokenizer is not None
         return False

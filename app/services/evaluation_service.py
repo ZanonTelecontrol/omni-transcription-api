@@ -1,23 +1,31 @@
-"""Avaliação de redações e respostas usando exclusivamente a API Groq."""
+"""Avaliação de redações e respostas usando exclusivamente a Bedrock API."""
 
 from __future__ import annotations
 
 import json
 import logging
 import math
-import os
 import time
 from typing import Any, Literal
 
-from groq import APIConnectionError, APITimeoutError, APIStatusError, RateLimitError
 from pydantic import BaseModel, ConfigDict, StrictBool, ValidationError, field_validator
 
+from app.services.bedrock_client import (
+    BedrockApiError,
+    BedrockAuthError,
+    BedrockClient,
+    BedrockConnectionError,
+    BedrockRateLimitError,
+    BedrockTimeoutError,
+    BedrockValidationError,
+)
 from app.utils.config import (
+    get_bedrock_api_url,
+    get_bedrock_model,
+    get_bedrock_timeout_seconds,
     get_evaluation_batch_max_chars,
-    get_evaluation_groq_timeout_seconds,
     get_evaluation_max_chars,
     get_evaluation_max_new_tokens,
-    get_groq_model,
 )
 
 logger = logging.getLogger(__name__)
@@ -28,14 +36,14 @@ class EvaluationInputError(ValueError):
 
 
 class EvaluationProviderError(RuntimeError):
-    """Falha na comunicação com a Groq, sem fallback local."""
+    """Falha na comunicação com a Bedrock API, sem fallback local."""
 
     def __init__(
         self,
         message: str,
         *,
         status_code: int = 503,
-        error_code: str = "groq_unavailable",
+        error_code: str = "bedrock_unavailable",
     ) -> None:
         super().__init__(message)
         self.status_code = status_code
@@ -43,18 +51,7 @@ class EvaluationProviderError(RuntimeError):
 
 
 class EvaluationResponseError(RuntimeError):
-    """A Groq retornou JSON ausente ou fora do contrato esperado."""
-
-
-def _safe_groq_error_code(exc: APIStatusError) -> str:
-    """Extrai somente um código curto para logs, sem registrar mensagem ou conteúdo enviado."""
-    body = getattr(exc, "body", None)
-    error = body.get("error") if isinstance(body, dict) else None
-    candidate = error.get("code") if isinstance(error, dict) else None
-    if isinstance(candidate, str) and 0 < len(candidate) <= 80:
-        if all(char.isalnum() or char in {"_", "-", "."} for char in candidate):
-            return candidate
-    return "not_provided"
+    """A Bedrock API retornou JSON ausente ou fora do contrato esperado."""
 
 
 class _StrictOutput(BaseModel):
@@ -169,28 +166,30 @@ em branco. Não invente questões, alternativas, enunciados ou referências."""
 
 
 class EvaluationService:
-    """Executa avaliação estruturada exclusivamente com o cliente Groq."""
+    """Executa avaliação estruturada exclusivamente com o cliente Bedrock API."""
 
-    def __init__(self, groq_client: Any | None = None) -> None:
-        self._groq_client = groq_client
+    def __init__(self, bedrock_client: BedrockClient | None = None) -> None:
+        self._bedrock_client = bedrock_client
 
     @property
     def is_available(self) -> bool:
-        return self._groq_client is not None
+        return self._bedrock_client is not None
 
     def load_model(self) -> None:
-        """Inicializa somente Groq; este serviço não conhece backends locais."""
+        """Inicializa somente Bedrock API; este serviço não conhece backends locais."""
         if self.is_available:
             return
 
-        api_key = os.getenv("GROQ_API_KEY", "").strip()
-        if not api_key:
-            raise RuntimeError("GROQ_API_KEY não configurada.")
-
-        from groq import Groq
-
-        self._groq_client = Groq(api_key=api_key)
-        logger.info("[EvaluationService] inicializado exclusivamente com Groq | modelo=%s", get_groq_model())
+        self._bedrock_client = BedrockClient(
+            base_url=get_bedrock_api_url(),
+            model=get_bedrock_model(),
+            timeout_seconds=get_bedrock_timeout_seconds(),
+        )
+        logger.info(
+            "[EvaluationService] inicializado com Bedrock API | url=%s | modelo=%s",
+            get_bedrock_api_url(),
+            get_bedrock_model() or "padrão",
+        )
 
     def evaluate(
         self,
@@ -201,7 +200,7 @@ class EvaluationService:
         enunciado: str | None = None,
         resposta: str | None = None,
     ) -> dict[str, Any]:
-        """Valida o conteúdo, chama a Groq e valida o contrato de saída."""
+        """Valida o conteúdo, chama a Bedrock API e valida o contrato de saída."""
         input_chars = self._validate_input(
             questao=questao,
             texto=texto,
@@ -216,7 +215,7 @@ class EvaluationService:
             resposta=resposta,
         )
         started = time.perf_counter()
-        raw_response, usage = self._call_groq(messages, apenas_nota)
+        raw_response, usage = self._call_bedrock(messages, apenas_nota)
         result = self._validate_response(
             raw_response,
             questao=questao,
@@ -230,7 +229,7 @@ class EvaluationService:
             "[EvaluationService] tipo=%s apenas_nota=%s model=%s input_chars=%d nota=%.1f tokens_entrada=%s tokens_saida=%s tokens_total=%s tempo=%dms",
             "questao" if questao else "redacao",
             apenas_nota,
-            get_groq_model(),
+            get_bedrock_model() or "padrão",
             input_chars,
             result["nota"],
             usage["entrada"] if usage else None,
@@ -261,7 +260,7 @@ class EvaluationService:
 
         messages = self._build_batch_messages(questoes, gabarito, apenas_nota)
         started = time.perf_counter()
-        raw_response, usage = self._call_groq(messages, apenas_nota)
+        raw_response, usage = self._call_bedrock(messages, apenas_nota)
         result = self._validate_batch_response(raw_response, apenas_nota)
         self._include_token_usage(result, usage)
         elapsed_ms = int((time.perf_counter() - started) * 1000)
@@ -269,7 +268,7 @@ class EvaluationService:
             "[EvaluationService] tipo=questoes gabarito=%s apenas_nota=%s model=%s input_chars=%d quantidade=%d tokens_entrada=%s tokens_saida=%s tokens_total=%s tempo=%dms",
             bool(gabarito),
             apenas_nota,
-            get_groq_model(),
+            get_bedrock_model() or "padrão",
             input_chars,
             len(result["questoes"]),
             usage["entrada"] if usage else None,
@@ -418,86 +417,75 @@ class EvaluationService:
             item["nota"] = round(item["nota"], 1)
         return normalized
 
-    def _call_groq(
+    def _call_bedrock(
         self,
         messages: list[dict[str, str]],
         apenas_nota: bool,
     ) -> tuple[str, dict[str, int] | None]:
-        if not self.is_available:
+        if not self.is_available or self._bedrock_client is None:
             raise EvaluationProviderError("EvaluationService não está disponível.")
 
-        try:
-            response = self._groq_client.chat.completions.create(
-                model=get_groq_model(),
-                messages=messages,
-                max_completion_tokens=get_evaluation_max_new_tokens(apenas_nota=apenas_nota),
-                response_format={"type": "json_object"},
-                reasoning_effort="low",
-                temperature=0.1,
-                timeout=get_evaluation_groq_timeout_seconds(),
-            )
-        except APITimeoutError as exc:
-            logger.warning("[EvaluationService] Groq excedeu o tempo limite: tipo=%s", type(exc).__name__)
-            raise EvaluationProviderError(
-                "A Groq excedeu o tempo limite de avaliação.",
-                error_code="groq_timeout",
-            ) from exc
-        except APIConnectionError as exc:
-            logger.warning("[EvaluationService] conexão com Groq falhou: tipo=%s", type(exc).__name__)
-            raise EvaluationProviderError(
-                "Não foi possível conectar ao serviço de avaliação.",
-                error_code="groq_connection",
-            ) from exc
-        except RateLimitError as exc:
-            logger.warning("[EvaluationService] limite da Groq atingido: tipo=%s", type(exc).__name__)
-            raise EvaluationProviderError(
-                "O serviço de avaliação atingiu o limite temporário de requisições.",
-                error_code="groq_rate_limit",
-            ) from exc
-        except APIStatusError as exc:
-            status_code = getattr(exc, "status_code", 503)
-            provider_code = _safe_groq_error_code(exc)
-            logger.warning(
-                "[EvaluationService] Groq rejeitou a avaliação: status=%s tipo=%s provider_code=%s",
-                status_code,
-                type(exc).__name__,
-                provider_code,
-            )
-            if status_code == 400:
-                raise EvaluationProviderError(
-                    "A Groq recusou os parâmetros enviados para a avaliação.",
-                    status_code=422,
-                    error_code="groq_bad_request",
-                ) from exc
-            if status_code == 413:
-                raise EvaluationProviderError(
-                    "O conteúdo enviado ultrapassa o limite aceito pela Groq.",
-                    status_code=422,
-                    error_code="groq_payload_too_large",
-                ) from exc
-            if status_code == 422:
-                raise EvaluationProviderError(
-                    "A Groq recusou o formato ou os parâmetros da avaliação.",
-                    status_code=422,
-                    error_code="groq_request_rejected",
-                ) from exc
-            if status_code in {401, 403}:
-                raise EvaluationProviderError(
-                    "Credencial Groq não autorizada.",
-                    error_code="groq_authentication",
-                ) from exc
-            raise EvaluationProviderError("Serviço de avaliação indisponível.") from exc
-        except Exception as exc:
-            logger.exception("[EvaluationService] falha na chamada Groq: tipo=%s", type(exc).__name__)
-            raise EvaluationProviderError("Serviço de avaliação indisponível.") from exc
+        system_prompt = next((m["content"] for m in messages if m.get("role") == "system"), "")
+        user_prompt = next((m["content"] for m in messages if m.get("role") == "user"), "")
 
         try:
-            content = response.choices[0].message.content
-        except (AttributeError, IndexError, TypeError) as exc:
-            raise EvaluationResponseError("Resposta da Groq sem conteúdo válido.") from exc
-        if not isinstance(content, str) or not content.strip():
-            raise EvaluationResponseError("Resposta da Groq sem conteúdo válido.")
-        return content, self._extract_token_usage(response)
+            output = self._bedrock_client.process_ai(
+                prompt=user_prompt,
+                system=system_prompt or None,
+                expect_json=True,
+                max_tokens=get_evaluation_max_new_tokens(apenas_nota=apenas_nota),
+                temperature=0.1,
+                timeout_seconds=get_bedrock_timeout_seconds(),
+            )
+        except BedrockTimeoutError as exc:
+            logger.warning("[EvaluationService] Bedrock API excedeu o tempo limite")
+            raise EvaluationProviderError(
+                "A Bedrock API excedeu o tempo limite de avaliação.",
+                error_code="bedrock_timeout",
+            ) from exc
+        except BedrockConnectionError as exc:
+            logger.warning("[EvaluationService] conexão com Bedrock API falhou")
+            raise EvaluationProviderError(
+                "Não foi possível conectar ao serviço de avaliação.",
+                error_code="bedrock_connection",
+            ) from exc
+        except BedrockRateLimitError as exc:
+            logger.warning("[EvaluationService] limite da Bedrock API atingido")
+            raise EvaluationProviderError(
+                "O serviço de avaliação atingiu o limite temporário de requisições.",
+                error_code="bedrock_rate_limit",
+            ) from exc
+        except BedrockValidationError as exc:
+            logger.warning("[EvaluationService] Bedrock API rejeitou a avaliação (422)")
+            raise EvaluationProviderError(
+                "A Bedrock API recusou o formato ou os parâmetros da avaliação.",
+                status_code=422,
+                error_code="bedrock_request_rejected",
+            ) from exc
+        except BedrockAuthError as exc:
+            logger.warning("[EvaluationService] falha de autenticação na Bedrock API")
+            raise EvaluationProviderError(
+                str(exc),
+                status_code=exc.status_code,
+                error_code="bedrock_authentication",
+            ) from exc
+        except BedrockApiError as exc:
+            logger.warning("[EvaluationService] Bedrock API retornou erro: %s", exc.error_code)
+            raise EvaluationProviderError("Serviço de avaliação indisponível.") from exc
+        except Exception as exc:
+            logger.exception("[EvaluationService] falha na chamada Bedrock API: tipo=%s", type(exc).__name__)
+            raise EvaluationProviderError("Serviço de avaliação indisponível.") from exc
+
+        if isinstance(output, (dict, list)):
+            content = json.dumps(output, ensure_ascii=False)
+        elif isinstance(output, str):
+            content = output
+        else:
+            raise EvaluationResponseError("Resposta da Bedrock API sem conteúdo válido.")
+
+        if not content.strip():
+            raise EvaluationResponseError("Resposta da Bedrock API sem conteúdo válido.")
+        return content, None
 
     @staticmethod
     def _extract_token_usage(response: Any) -> dict[str, int] | None:

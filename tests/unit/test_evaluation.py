@@ -1,4 +1,4 @@
-"""Testes da rota /corrigirAvaliacao sem chamadas reais à Groq."""
+"""Testes da rota /corrigirAvaliacao sem chamadas reais à Bedrock API."""
 
 from __future__ import annotations
 
@@ -6,21 +6,23 @@ import io
 import zipfile
 from unittest.mock import MagicMock
 
-import httpx
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.routes.evaluation import router
+from app.services.bedrock_client import (
+    BedrockRateLimitError,
+    BedrockTimeoutError,
+    BedrockValidationError,
+)
 from app.services.evaluation_service import EvaluationService
 
 
-def _groq_client(content: str | None = None, side_effect=None) -> MagicMock:
+def _bedrock_client(content: str | None = None, side_effect=None) -> MagicMock:
     client = MagicMock()
-    client.chat.completions.create.side_effect = side_effect
+    client.process_ai.side_effect = side_effect
     if side_effect is None:
-        client.chat.completions.create.return_value.choices = [
-            MagicMock(message=MagicMock(content=content))
-        ]
+        client.process_ai.return_value = content
     return client
 
 
@@ -45,7 +47,7 @@ def _pdf() -> bytes:
 def _client_with_response(content: str | None = None, side_effect=None) -> tuple[TestClient, MagicMock, MagicMock]:
     app = FastAPI()
     app.include_router(router)
-    groq_client = _groq_client(content, side_effect)
+    bedrock_client = _bedrock_client(content, side_effect)
     document_service = MagicMock()
     document_service.analyze.return_value = {
         "document": {
@@ -56,9 +58,9 @@ def _client_with_response(content: str | None = None, side_effect=None) -> tuple
             "markdown": "",
         }
     }
-    app.state.evaluation_service = EvaluationService(groq_client=groq_client)
+    app.state.evaluation_service = EvaluationService(bedrock_client=bedrock_client)
     app.state.document_analysis_service = document_service
-    return TestClient(app), groq_client, document_service
+    return TestClient(app), bedrock_client, document_service
 
 
 def _question_files() -> dict:
@@ -69,7 +71,7 @@ def _question_files() -> dict:
 
 
 def test_essay_complete_preserves_original_and_returns_relevant_corrections() -> None:
-    client, groq, _ = _client_with_response(
+    client, bedrock, _ = _client_with_response(
         '{"tipo":"redacao","nota":8.24,"texto_original":"alterado","texto_corrigido":"Os alunos estudam.","avaliacao":{"pontos_positivos":["Boa ideia."],"pontos_a_melhorar":["Concordância."]},"correcoes":[{"trecho_original":"Os aluno","trecho_corrigido":"Os alunos","tipo":"concordancia"}]}'
     )
 
@@ -78,11 +80,11 @@ def test_essay_complete_preserves_original_and_returns_relevant_corrections() ->
     assert response.status_code == 200
     assert response.json()["texto_original"] == "Os aluno estudam."
     assert response.json()["nota"] == 8.2
-    assert groq.chat.completions.create.call_args.kwargs["max_completion_tokens"] == 2048
+    assert bedrock.process_ai.call_args.kwargs["max_tokens"] == 2048
 
 
 def test_question_accepts_questions_file_and_pdf_answer_key() -> None:
-    client, groq, document_service = _client_with_response(
+    client, bedrock, document_service = _client_with_response(
         '{"tipo":"questoes","questoes":[{"numero":1,"enunciado":"Qual é a capital do Brasil?","gabarito":"Brasília","nota":10.0,"correta":true,"avaliacao":"Correta.","erros":[]}]}'
     )
 
@@ -96,12 +98,11 @@ def test_question_accepts_questions_file_and_pdf_answer_key() -> None:
     assert response.json()["tipo"] == "questoes"
     assert response.json()["questoes"][0]["numero"] == 1
     assert document_service.analyze.call_count == 1
-    messages = groq.chat.completions.create.call_args.kwargs["messages"]
-    assert "documento_gabarito" in messages[1]["content"]
+    assert "documento_gabarito" in bedrock.process_ai.call_args.kwargs["prompt"]
 
 
 def test_only_note_returns_correctness_and_total_score() -> None:
-    client, groq, _ = _client_with_response(
+    client, bedrock, _ = _client_with_response(
         '{"tipo":"questoes","questoes":[{"numero":1,"correta":true},{"numero":2,"correta":false}]}'
     )
 
@@ -118,11 +119,11 @@ def test_only_note_returns_correctness_and_total_score() -> None:
         "acertos": 1,
         "nota": 1,
     }
-    assert groq.chat.completions.create.call_args.kwargs["max_completion_tokens"] == 1024
+    assert bedrock.process_ai.call_args.kwargs["max_tokens"] == 1024
 
 
 def test_gabarito_is_optional_but_must_be_pdf_when_sent() -> None:
-    client, groq, _ = _client_with_response('{"tipo":"questoes","questoes":[{"numero":1,"correta":true}]}')
+    client, bedrock, _ = _client_with_response('{"tipo":"questoes","questoes":[{"numero":1,"correta":true}]}')
 
     without_answer_key = client.post(
         "/corrigirAvaliacao",
@@ -140,9 +141,9 @@ def test_gabarito_is_optional_but_must_be_pdf_when_sent() -> None:
 
     assert without_answer_key.status_code == 200
     assert invalid.status_code == 400
-    messages = groq.chat.completions.create.call_args.kwargs["messages"]
-    assert "Não há gabarito fornecido" in messages[1]["content"]
-    assert "documento_gabarito" not in messages[1]["content"]
+    prompt = bedrock.process_ai.call_args.kwargs["prompt"]
+    assert "Não há gabarito fornecido" in prompt
+    assert "documento_gabarito" not in prompt
 
 
 def test_old_resposta_and_enunciado_fields_are_rejected() -> None:
@@ -161,20 +162,22 @@ def test_invalid_json_and_invalid_score_are_rejected() -> None:
 
 
 def test_timeout_and_rate_limit_do_not_use_local_fallback() -> None:
-    timeout = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
-    rate_response = httpx.Response(429, request=timeout)
-    timeout_client, timeout_groq, _ = _client_with_response(side_effect=__import__("groq").APITimeoutError(timeout))
-    rate_client, rate_groq, _ = _client_with_response(side_effect=__import__("groq").RateLimitError("rate", response=rate_response, body=None))
+    timeout_client, timeout_bedrock, _ = _client_with_response(
+        side_effect=BedrockTimeoutError("timeout", error_code="bedrock_timeout")
+    )
+    rate_client, rate_bedrock, _ = _client_with_response(
+        side_effect=BedrockRateLimitError("rate", status_code=429, error_code="bedrock_rate_limit")
+    )
 
     assert timeout_client.post("/corrigirAvaliacao", json={"texto": "texto"}).status_code == 503
     assert rate_client.post("/corrigirAvaliacao", json={"texto": "texto"}).status_code == 503
-    timeout_groq.chat.completions.create.assert_called_once()
-    rate_groq.chat.completions.create.assert_called_once()
+    timeout_bedrock.process_ai.assert_called_once()
+    rate_bedrock.process_ai.assert_called_once()
 
 
-def test_large_batch_uses_one_groq_call_and_rejects_only_above_batch_limit(monkeypatch) -> None:
-    client = _groq_client('{"tipo":"questoes","questoes":[{"numero":1,"correta":true}]}')
-    service = EvaluationService(groq_client=client)
+def test_large_batch_uses_one_bedrock_call_and_rejects_only_above_batch_limit(monkeypatch) -> None:
+    client = _bedrock_client('{"tipo":"questoes","questoes":[{"numero":1,"correta":true}]}')
+    service = EvaluationService(bedrock_client=client)
     monkeypatch.setenv("EVALUATION_BATCH_MAX_CHARS", "220000")
 
     result = service.evaluate_batch(
@@ -184,28 +187,25 @@ def test_large_batch_uses_one_groq_call_and_rejects_only_above_batch_limit(monke
     )
 
     assert result == {"tipo": "questoes", "questoes": [{"numero": 1, "correta": True}], "acertos": 1, "nota": 1}
-    client.chat.completions.create.assert_called_once()
+    client.process_ai.assert_called_once()
 
 
-def test_batch_groq_timeout_is_forwarded(monkeypatch) -> None:
-    client = _groq_client('{"tipo":"questoes","questoes":[{"numero":1,"correta":true}]}')
-    service = EvaluationService(groq_client=client)
-    monkeypatch.setenv("EVALUATION_GROQ_TIMEOUT_SECONDS", "45")
+def test_batch_bedrock_timeout_is_forwarded(monkeypatch) -> None:
+    client = _bedrock_client('{"tipo":"questoes","questoes":[{"numero":1,"correta":true}]}')
+    service = EvaluationService(bedrock_client=client)
+    monkeypatch.setenv("BEDROCK_TIMEOUT_SECONDS", "45")
 
     service.evaluate_batch(questoes="Questão 1", gabarito=None, apenas_nota=True)
 
-    request_args = client.chat.completions.create.call_args.kwargs
-    assert request_args["timeout"] == 45
-    assert request_args["reasoning_effort"] == "low"
+    request_args = client.process_ai.call_args.kwargs
+    assert request_args["timeout_seconds"] == 45
 
 
-def test_groq_request_rejection_returns_safe_diagnostic_code() -> None:
-    request = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
-    response = httpx.Response(422, request=request)
-    groq_error = __import__("groq").APIStatusError(
-        "Groq request rejected", response=response, body={"error": {"code": "invalid_request"}}
+def test_bedrock_request_rejection_returns_safe_diagnostic_code() -> None:
+    bedrock_error = BedrockValidationError(
+        "Bedrock request rejected", status_code=422, error_code="bedrock_request_rejected"
     )
-    client, _, _ = _client_with_response(side_effect=groq_error)
+    client, _, _ = _client_with_response(side_effect=bedrock_error)
 
     result = client.post(
         "/corrigirAvaliacao",
@@ -214,5 +214,5 @@ def test_groq_request_rejection_returns_safe_diagnostic_code() -> None:
     )
 
     assert result.status_code == 422
-    assert result.json()["error_code"] == "groq_request_rejected"
+    assert result.json()["error_code"] == "bedrock_request_rejected"
     assert "excede a capacidade" not in result.json()["error"]
