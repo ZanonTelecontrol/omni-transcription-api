@@ -102,8 +102,7 @@ def test_rotas_imagem_dupla_validacao_true_e_false() -> None:
     app.state.text_service = text_svc
     client = TestClient(app)
 
-    # /descreverImagem IA=true
-    bedrock_mock.process_ai.return_value = {"produto": "geladeira frost free"}
+    # /descreverImagem chama VisionService (Bedrock direto, 1 chamada)
     r_vis = client.post(
         "/descreverImagem",
         headers={"Authorization": "Bearer tok"},
@@ -111,8 +110,8 @@ def test_rotas_imagem_dupla_validacao_true_e_false() -> None:
         files={"image": ("img.png", _png_bytes(), "image/png")},
     )
     assert r_vis.status_code == 200
-    assert r_vis.json()["dupla_validacao"] is True
-    assert r_vis.json()["resultado"] == {"produto": "geladeira frost free"}
+    assert r_vis.json()["resultado"] == {"produto": "geladeira"}
+    assert "dupla_validacao" not in r_vis.json()
 
     # /classificarImagem IA=true
     bedrock_mock.process_ai.return_value = {"credit card": {"presente": True, "score": 0.92}}

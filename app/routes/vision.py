@@ -6,12 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import JSONResponse
 
-from app.services.bedrock_client import BedrockAuthError
-from app.services.double_validation_service import (
-    get_bedrock_client_from_request,
-    parse_ia_flag,
-    validate_image_description_with_bedrock,
-)
+from app.services.bedrock_client import BedrockApiError, BedrockAuthError
 from app.utils.error_handlers import image_error_response
 from app.utils.upload_handler import image_pipeline
 
@@ -46,7 +41,6 @@ async def descrever_imagem(
     max_image_size: Annotated[int | None, Form()] = None,
     max_tokens: Annotated[int | None, Form()] = None,
     usar_safety: Annotated[str | None, Form()] = None,
-    IA: Annotated[str | None, Form()] = None,
 ) -> JSONResponse:
     """
     POST /descreverImagem
@@ -96,23 +90,18 @@ async def descrever_imagem(
                 return image_error_response(500)
 
             resultado = _parse_json_result(resposta_bruta)
-            use_ia = parse_ia_flag(IA, default=True)
-            if use_ia:
-                bedrock_client = get_bedrock_client_from_request(request)
-                resultado = validate_image_description_with_bedrock(
-                    bedrock_client,
-                    ctx["temp_path"],
-                    resultado,
-                    task_list,
-                    _detalhado,
-                )
 
         logger.info("[T2] retorno ao cliente: %dms", _ms(t0))
 
-        return JSONResponse(content={"success": True, "sensivel": False, "resultado": resultado, "dupla_validacao": use_ia})
+        return JSONResponse(content={"success": True, "sensivel": False, "resultado": resultado})
 
     except BedrockAuthError:
         raise
+    except BedrockApiError as exc:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"success": False, "error": str(exc), "error_code": exc.error_code},
+        )
     except Exception:
         logger.exception("Falha no processamento pós-gate")
         return image_error_response(500)

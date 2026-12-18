@@ -1,0 +1,72 @@
+[
+  {
+    "id": "telezap-visao-geral",
+    "categoria": "TeleZap",
+    "pergunta": "O que é o Painel TeleZap?",
+    "palavras_chave": ["telezap", "painel telezap", "whatsapp", "webchat", "atendimento", "omnichannel"],
+    "resposta": "O Painel TeleZap é a plataforma de atendimento multicanal (WhatsApp e WebChat) integrada ao Portal Telecontrol. Ele organiza os atendimentos por filas, permite abertura e histórico de conversas, disparo em massa, uso de templates HSM, pesquisas NPS/CSAT, relatórios gerenciais e integração com múltiplos provedores de mensageria."
+  },
+  {
+    "id": "telezap-abertura-chat",
+    "categoria": "TeleZap - Atendimento",
+    "pergunta": "Como funciona a abertura de chat e a proteção contra atendimento duplicado no TeleZap?",
+    "palavras_chave": ["iniciar chat", "abertura chat", "atendente", "duplicado", "chat finalizado", "telezap"],
+    "resposta": "Ao iniciar um atendimento no TeleZap, o sistema valida se já existe outro atendente atendendo aquela conversa e exibe o nome de quem está no atendimento (proteção contra abertura simultânea), além de bloquear a reabertura indevida de chats já finalizados."
+  },
+  {
+    "id": "telezap-filas",
+    "categoria": "TeleZap - Filas",
+    "pergunta": "Como funcionam as filas de atendimento e a fila Sem fila definida?",
+    "palavras_chave": ["fila", "sem fila definida", "prioridade", "ordenacao", "fila_chat", "grupo_fila", "em massa"],
+    "resposta": "Os atendimentos pendentes são organizados na barra lateral por filas configuradas (ex.: callcenter, pós-venda) e ordenados por prioridade de resposta. Atendimentos sem `tipo_hd` configurado ou cujo `tipo_hd` não pertence a nenhum grupo de fila aparecem na fila padrão 'Sem fila definida' (após as filas configuradas), enquanto disparos em massa ficam em coluna própria (`EM MASSA`)."
+  },
+  {
+    "id": "telezap-canais-omni",
+    "categoria": "TeleZap - Canais",
+    "pergunta": "Quais canais de comunicação o TeleZap suporta (Zenvia, Omni-Communicator, WebChat)?",
+    "palavras_chave": ["canal", "zenvia", "omni", "omni-communicator", "webchat", "meta", "transbordo"],
+    "resposta": "Na tela Configuração de Canal de Comunicação (`cliente_canal`), cada cliente pode usar Zenvia (padrão), Omni-Communicator (Meta WhatsApp Cloud, identificando o Channel UUID) ou WebChat. Quando configurado para transbordo direto sem bot (humano puro), toda mensagem recebida sem atendimento aberto cria automaticamente uma conversa e uma `fila_chat` pendente no painel."
+  },
+  {
+    "id": "telezap-regra-24h",
+    "categoria": "TeleZap - Regra 24h",
+    "pergunta": "Como funciona a regra de 24 horas e a finalização automática de conversas?",
+    "palavras_chave": ["24h", "24 horas", "csw", "customer service window", "finalizacao automatica", "close-chat-24h", "inatividade"],
+    "resposta": "Existem duas regras independentes: 1) Customer Service Window (CSW) da Meta WhatsApp: após 24h da última mensagem enviada pelo cliente, o envio de texto ou mídia livre é bloqueado e exige o uso de template HSM aprovado; 2) Finalização automática do TeleZap (`close-chat-24h`, `close-chats` após 6h na virada de 00h e expiração de NPS): encerra filas abertas por inatividade conforme a configuração do cliente."
+  },
+  {
+    "id": "telezap-templates",
+    "categoria": "TeleZap - Templates",
+    "pergunta": "Como funcionam os templates de mensagens (HSM) no TeleZap?",
+    "palavras_chave": ["template", "templates", "hsm", "resume-chat", "nps-initial", "aprovado", "reabrir conversa"],
+    "resposta": "A Configuração de Templates permite cadastrar, sincronizar e importar templates usados para retomar/reabrir conversas (`resume-chat`) e iniciar pesquisas pós-atendimento (`nps-initial`). Os status exibidos no painel são 'Aprovado', 'Rejeitado' e 'Aguardando Aprovação', sincronizados com Zenvia ou Omni-Communicator conforme o canal ativo."
+  },
+  {
+    "id": "telezap-disparo-massa",
+    "categoria": "TeleZap - Disparo em Massa",
+    "pergunta": "Como funciona o disparo em massa por planilha no TeleZap?",
+    "palavras_chave": ["disparo em massa", "massa", "planilha", "xlsx", "lote", "template ativo"],
+    "resposta": "O disparo em massa (habilitado via `mass_dispatch_enabled`) permite enviar mensagens ativas a partir de uma planilha `.xlsx` usando um template ativo. O worker processa os lotes controlando a taxa de envio, evita duplicidade em janela de 24h (telefone + protocolo + template), classifica respostas positivas/negativas para atualizar o status na fila e gera relatório por lote."
+  },
+  {
+    "id": "telezap-nps-csat",
+    "categoria": "TeleZap - Pesquisas",
+    "pergunta": "Como funcionam as pesquisas NPS e CSAT no TeleZap?",
+    "palavras_chave": ["nps", "csat", "pesquisa", "pos atendimento", "codigo_pergunta_integracao"],
+    "resposta": "Em Configurações → Cadastro de pesquisa pós atendimento é possível criar pesquisas do tipo NPS ou CSAT e gerenciar suas perguntas e mensagens. Cada pergunta pode receber um código alfanumérico único (`codigo_pergunta_integracao`) para correlação com sistemas legados e exportações de BI."
+  },
+  {
+    "id": "telezap-historico-relatorios",
+    "categoria": "TeleZap - Relatórios e Histórico",
+    "pergunta": "Quais relatórios e histórico de conversas estão disponíveis no TeleZap?",
+    "palavras_chave": ["historico", "relatorio", "analitico", "bot", "atendente", "administrador", "anexos"],
+    "resposta": "Durante um atendimento, o menu (3 pontos) dá acesso ao modal 'Histórico de Conversas', organizado por data e com suporte a anexos e status de entrega. No menu lateral de Relatórios, administradores têm acesso completo aos relatórios, enquanto atendentes visualizam apenas o Relatório Analítico e o Relatório Analítico - BOT."
+  },
+  {
+    "id": "telezap-tokens-integracao",
+    "categoria": "TeleZap - Integrações",
+    "pergunta": "Para que servem os Tokens de integração (OMNI-API-TOKEN) no TeleZap?",
+    "palavras_chave": ["omni-api-token", "token integracao", "omni-chatbot-api", "configuracoes"],
+    "resposta": "Em Configurações → Tokens de integração (acessível para administradores), é possível cadastrar múltiplos tokens por cliente com nome, descrição e escopos para autenticar integrações com a `omni-chatbot-api` utilizando o header `OMNI-API-TOKEN`."
+  }
+]

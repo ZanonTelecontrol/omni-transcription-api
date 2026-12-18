@@ -163,7 +163,64 @@ class BedrockClient:
         if selected_model:
             body["model"] = selected_model
 
-        url = f"{self._base_url}/ai/process"
+        return self._send_multipart_or_json(
+            "/ai/process",
+            body=body,
+            token=token,
+            file_path=file_path,
+            file_bytes=file_bytes,
+            file_name=file_name,
+            timeout_seconds=timeout_seconds,
+        )
+
+    def extract_ocr(
+        self,
+        *,
+        file_path: str | Path | None = None,
+        file_bytes: bytes | None = None,
+        file_name: str | None = None,
+        ocr_format: str = "minimal",
+        timeout_seconds: float | None = None,
+        auth_token: str | None = None,
+    ) -> dict[str, Any]:
+        """Envia imagem ou PDF para `POST /ocr/extract` na Bedrock API."""
+        token = (auth_token or get_current_bedrock_token() or "").strip()
+        if not token:
+            raise BedrockAuthError(
+                "Token de autenticação ausente. Faça login em POST /login e envie Authorization: Bearer <token>.",
+                status_code=401,
+                error_code="bedrock_authentication",
+            )
+        data = self._send_multipart_or_json(
+            "/ocr/extract",
+            body={"format": ocr_format, "json": "t"},
+            token=token,
+            file_path=file_path,
+            file_bytes=file_bytes,
+            file_name=file_name,
+            timeout_seconds=timeout_seconds,
+            extract_output=False,
+        )
+        if not isinstance(data, dict):
+            raise BedrockApiError(
+                "Resposta de OCR da Bedrock API inválida.",
+                error_code="bedrock_invalid_response",
+            )
+        return data
+
+    def _send_multipart_or_json(
+        self,
+        path: str,
+        *,
+        body: dict[str, Any],
+        token: str,
+        file_path: str | Path | None = None,
+        file_bytes: bytes | None = None,
+        file_name: str | None = None,
+        timeout_seconds: float | None = None,
+        extract_output: bool = True,
+    ) -> Any:
+        url = f"{self._base_url}{path}"
         timeout = timeout_seconds if timeout_seconds is not None else self._timeout_seconds
         headers = {
             "Authorization": f"Bearer {token}",
@@ -202,6 +259,8 @@ class BedrockClient:
         self._raise_for_status(response)
         payload = response.json()
         data = payload.get("data")
+        if not extract_output:
+            return data
         if not isinstance(data, dict) or "output" not in data:
             raise BedrockApiError(
                 "Resposta da Bedrock API sem campo data.output.",
