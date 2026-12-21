@@ -127,7 +127,7 @@ class VisionService:
         output = self._bedrock_client.process_ai(
             prompt=prompt,
             file_path=image_path,
-            expect_json=bool(tasks),
+            expect_json=False,
             max_tokens=tokens_limit,
             temperature=0.1,
         )

@@ -74,6 +74,7 @@ if "classification" in ENABLED_SERVICE_NAMES:
 if "text" in ENABLED_SERVICE_NAMES:
     from app.routes.conversa import router as conversa_router
     from app.routes.nf_ocr import router as nf_ocr_router
+    from app.routes.resumir_conversa import router as resumir_conversa_router
     from app.routes.text_interpretation import router as text_interpretation_router
     from app.services.text_service import TextService
 
@@ -163,6 +164,7 @@ if "text" in ENABLED_SERVICE_NAMES:
     app.include_router(text_interpretation_router, tags=["Texto"])
     app.include_router(nf_ocr_router, tags=["Nota Fiscal"])
     app.include_router(conversa_router, tags=["Conversa"])
+    app.include_router(resumir_conversa_router, tags=["Conversa"])
 if "async_jobs" in ENABLED_SERVICE_NAMES:
     app.include_router(async_document_jobs_router)
 
