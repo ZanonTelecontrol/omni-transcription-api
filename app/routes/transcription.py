@@ -64,8 +64,17 @@ async def transcrever_audio(
         use_ia = parse_ia_flag(IA, default=True)
         final_text = transcribed_text
         if use_ia:
-            bedrock_client = get_bedrock_client_from_request(request)
-            final_text = validate_transcription_with_bedrock(bedrock_client, transcribed_text)
+            try:
+                bedrock_client = get_bedrock_client_from_request(request)
+                final_text = validate_transcription_with_bedrock(bedrock_client, transcribed_text)
+            except BedrockAuthError:
+                # Sem token válido da Bedrock, devolve o texto do Whisper.
+                logger.warning(
+                    "Dupla validação da Bedrock sem autenticação válida; "
+                    "retornando a transcrição do Whisper."
+                )
+                use_ia = False
+                final_text = transcribed_text
 
         # 6. Return success
         documents = extract_documents(final_text)
