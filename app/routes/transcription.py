@@ -1,6 +1,15 @@
-from fastapi import APIRouter, Depends, UploadFile, File, Request
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import JSONResponse
 import logging
+
+from app.services.bedrock_client import BedrockAuthError
+from app.services.double_validation_service import (
+    get_bedrock_client_from_request,
+    parse_ia_flag,
+    validate_transcription_with_bedrock,
+)
 from app.utils.api_token import require_api_token
 from app.utils.upload_handler import (
     validate_extension, read_and_validate_size, save_temp_file, remove_temp_file
@@ -20,6 +29,7 @@ router = APIRouter(dependencies=[Depends(require_api_token)])
 async def transcrever_audio(
     request: Request,
     audio: UploadFile = File(...),
+    IA: Annotated[str | None, Form()] = None,
 ) -> JSONResponse:
     """
     Recebe arquivo de áudio, valida, transcreve e retorna texto.
@@ -51,16 +61,28 @@ async def transcrever_audio(
 
         # 5. Transcribe → ValueError → 422 (corrupt), RuntimeError → 503
         transcribed_text = transcription_service.transcribe(str(temp_path))
+        use_ia = parse_ia_flag(IA, default=True)
+        final_text = transcribed_text
+        if use_ia:
+            bedrock_client = get_bedrock_client_from_request(request)
+            final_text = validate_transcription_with_bedrock(bedrock_client, transcribed_text)
 
         # 6. Return success
-        documents = extract_documents(transcribed_text)
-        return JSONResponse(content={
+        documents = extract_documents(final_text)
+        payload = {
             "success": True,
-            "texto": transcribed_text,
+            "texto": final_text,
             "cpf": documents["cpf"],
             "cnpj": documents["cnpj"],
             "rg": documents["rg"],
-        })
+            "dupla_validacao": use_ia,
+        }
+        if use_ia:
+            payload["transcricao_original"] = transcribed_text
+        return JSONResponse(content=payload)
+
+    except BedrockAuthError:
+        raise
 
     except ValueError as exc:
         logger.exception("Erro de validação: %s", exc)

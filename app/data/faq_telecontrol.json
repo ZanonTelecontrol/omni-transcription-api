@@ -1,0 +1,107 @@
+[
+  {
+    "id": "sistema-visao-geral",
+    "categoria": "Sistema",
+    "pergunta": "O que é o sistema PosVendaAssist da Telecontrol?",
+    "palavras_chave": ["posvendaassist", "telecontrol", "sistema", "modulos", "visao geral", "telli"],
+    "resposta": "O PosVendaAssist é a plataforma de pós-venda da Telecontrol que integra fabricantes (fábricas), rede de postos autorizados e atendimento ao consumidor. Ele reúne os módulos de Cadastros, Ordens de Serviço (OS e OS Revenda), Callcenter, Auditorias, Financeiro/Extratos, Informações Técnicas (vista explodida, comunicados, treinamentos e fórum), Gerência/Relatórios e Módulo de Inteligência Artificial."
+  },
+  {
+    "id": "telli-identidade",
+    "categoria": "Telli",
+    "pergunta": "Quem é a Telli e como funciona o atendimento?",
+    "palavras_chave": ["telli", "assistente", "ia", "telecontrol", "quem e", "atendimento"],
+    "resposta": "A Telli é a assistente oficial de inteligência artificial da Telecontrol. Ela auxilia na consulta de funcionalidades do PosVendaAssist e nos fluxos de IA integrados ao sistema. Para dúvidas específicas de contrato, preços, prazos comerciais ou suporte operacional da conta, o usuário deve procurar os canais oficiais de atendimento da Telecontrol."
+  },
+  {
+    "id": "os-abertura-consulta",
+    "categoria": "Ordem de Serviço",
+    "pergunta": "Como funciona o cadastro e a consulta de Ordem de Serviço (OS)?",
+    "palavras_chave": ["os", "ordem de servico", "abertura", "cadastro", "consulta", "fechamento", "pecas"],
+    "resposta": "O módulo de Ordem de Serviço permite abrir, consultar, lançar peças/defeitos, anexar documentos (via boxUploader) e fechar OS tanto pela área do Posto Autorizado quanto pela área Administrativa. Em consultas e relatórios gerenciais é possível acompanhar o status da OS, pendências de peças, custos por OS e histórico de interações."
+  },
+  {
+    "id": "os-revenda",
+    "categoria": "Ordem de Serviço",
+    "pergunta": "Como funciona a OS Revenda?",
+    "palavras_chave": ["os revenda", "revenda", "lote", "acompanhamento", "nota fiscal"],
+    "resposta": "A OS Revenda atende situações em que produtos são enviados por revendas ou lojas para assistência técnica, permitindo abertura em lote, acompanhamento específico (`acompanhamento_os_revenda`), validação de dados da nota fiscal e conferência dos produtos vinculados."
+  },
+  {
+    "id": "callcenter-atendimento",
+    "categoria": "Callcenter",
+    "pergunta": "O que é possível fazer no módulo de Callcenter?",
+    "palavras_chave": ["callcenter", "call-center", "protocolo", "atendimento", "consumidor", "laudo", "troca"],
+    "resposta": "O módulo de Callcenter centraliza o atendimento ao consumidor com registro e consulta de protocolos, acompanhamento de pedidos de callcenter, registro de não conformidades/advertências, autorização de troca de produtos, emissão de laudo técnico e integração com abertura de Ordem de Serviço e leitor de nota fiscal."
+  },
+  {
+    "id": "financeiro-extratos",
+    "categoria": "Financeiro e Extratos",
+    "pergunta": "Como funcionam os extratos de postos autorizados no módulo Financeiro?",
+    "palavras_chave": ["extrato", "financeiro", "pagamento", "posto", "nota fiscal", "extrato aprovado", "agrupamento"],
+    "resposta": "O módulo Financeiro gerencia os extratos de serviços e peças realizados pelos postos autorizados, incluindo consulta de extratos, detalhe de OS no extrato, conferência de extrato aprovado e validação sistêmica de valores. Quando o leitor de NF de serviço do extrato está ativo, o posto anexa a NF de serviço e o sistema confere os valores e permite vínculo ou agrupamento entre extratos."
+  },
+  {
+    "id": "auditorias-gerais",
+    "categoria": "Auditoria",
+    "pergunta": "Quais auditorias existem no sistema?",
+    "palavras_chave": ["auditoria", "auditor", "troca", "pecas", "nota fiscal", "fraude", "etiqueta", "posto"],
+    "resposta": "O módulo de Auditoria permite que a fábrica analise e aprove ou reprove solicitações sensíveis antes da liberação, incluindo auditoria de OS, auditoria de troca de produto, auditoria de peças, consulta e login como posto autorizado, além das auditorias assistidas por IA (divergência de campos da nota fiscal, chave de acesso, triagem de fraude e divergência de etiqueta)."
+  },
+  {
+    "id": "cadastros-base",
+    "categoria": "Cadastros",
+    "pergunta": "O que é gerenciado no módulo de Cadastros?",
+    "palavras_chave": ["cadastro", "produto", "peca", "posto", "defeito", "solucao", "faq", "consumidor", "revenda"],
+    "resposta": "O módulo de Cadastros mantém a base operacional do sistema: fábricas, postos autorizados (incluindo credenciamento e liberação de recursos), produtos, peças, listas básicas, defeitos/soluções, parecer técnico por produto, mensagens de atendimento, FAQ e regras específicas por família de produto."
+  },
+  {
+    "id": "tecnica-comunicados-treinamentos",
+    "categoria": "Informações Técnicas",
+    "pergunta": "Como funcionam comunicados, vista explodida, treinamentos e fórum técnico?",
+    "palavras_chave": ["vista explodida", "comunicado", "treinamento", "forum", "suporte tecnico", "manual"],
+    "resposta": "A área de Informações Técnicas reúne comunicados para a rede autorizada (com relatório de leitura), manuais de serviço e vista explodida de produtos, suporte técnico, fórum (aberto ou moderado), cadastro e acompanhamento de treinamentos presenciais/online, avaliação de técnicos e indicadores de confiabilidade de produto (CPM)."
+  },
+  {
+    "id": "gerencia-relatorios-apis",
+    "categoria": "Gerência e Integrações",
+    "pergunta": "Quais relatórios gerenciais e integrações de API o sistema oferece?",
+    "palavras_chave": ["gerencia", "relatorio", "power bi", "custo", "field call rate", "api", "integracao", "lgpd"],
+    "resposta": "O módulo de Gerência oferece relatórios de custos por OS, pedidos de peças e pendências, ranqueamento da rede autorizada, Field Call Rate (produto x custo), defeitos x peças x serviços, acompanhamento de OS aberta, relatórios de Power BI, relatório de contrato LGPD e acesso ao portal de documentação de APIs (API Pós-Venda DOC)."
+  },
+  {
+    "id": "painel-ia-configuracao",
+    "categoria": "Módulo IA",
+    "pergunta": "Como funciona a liberação e configuração de IA no Painel IA?",
+    "palavras_chave": ["painel ia", "dashboard ia", "liberar", "fabrica", "geral", "personalizar", "bedrock", "posto liberado"],
+    "resposta": "O Painel IA (`admin/dashboard_ia.php`, exclusivo da fábrica 10 Telecontrol) controla as funcionalidades de IA por fábrica. Cada funcionalidade possui uma configuração geral (modelo, parâmetros e prompt) que as fábricas podem herdar ou personalizar. As regras de negócio (ambiente admin/posto, auditorias, bloqueios e liberação por postos selecionados) são sempre configuradas individualmente por fábrica."
+  },
+  {
+    "id": "ia-leitor-nf",
+    "categoria": "Módulo IA",
+    "pergunta": "Como funciona o Leitor de Nota Fiscal (NF-OCR) na OS, Callcenter e Extratos?",
+    "palavras_chave": ["leitor nf", "nf_ocr", "nota fiscal", "xml", "danfe", "chave de acesso", "cadastro os", "precheck"],
+    "resposta": "O módulo NF-OCR lê notas fiscais em imagem, PDF ou XML (NF-e, NFC-e e NFS-e) para preencher automaticamente dados de emitente, destinatário, nota e produtos no cadastro de OS, OS Revenda, Callcenter e Extratos. Ele inclui pré-checagem se o arquivo é uma nota fiscal, validação de chave de acesso de 44 dígitos, detecção de risco de edição/fraude e cruzamento de produtos com o catálogo."
+  },
+  {
+    "id": "ia-outros-recursos",
+    "categoria": "Módulo IA",
+    "pergunta": "Quais outros recursos de IA existem além do leitor de Nota Fiscal?",
+    "palavras_chave": ["etiqueta", "vista explodida", "resumo", "laudo", "boxuploader", "etiqueta_ocr", "ve_ocr", "gera_laudo_os"],
+    "resposta": "Além do NF-OCR, o módulo IA conta com: leitor de etiqueta do produto (`etiqueta_ocr`), leitor e consulta de vista explodida (`ve_ocr`), validação de tipo de arquivo no boxUploader (`valida_arquivo_boxuploader`), resumo automático de interações no Callcenter/OS/Helpdesk (`summary`) e geração de rascunho de laudo técnico da OS (`gera_laudo_os`)."
+  },
+  {
+    "id": "ia-ambiente-e-postos",
+    "categoria": "Módulo IA",
+    "pergunta": "É possível liberar um recurso de IA apenas para Admin, apenas para Posto ou para postos específicos?",
+    "palavras_chave": ["ambiente", "admin", "posto", "restringir", "postos selecionados", "posto_cadastro"],
+    "resposta": "Sim. No Painel IA, a opção Ambiente de Exibição permite escolher entre 'ambos', 'admin' ou 'posto'. Além disso, para recursos como `leitor_nf_cadastro_os` e `leitor_vista_explodida`, é possível ativar 'Só para os postos liberados' e habilitar o recurso individualmente no cadastro de cada posto (`admin/posto_cadastro.php`)."
+  },
+  {
+    "id": "api-ia-rotas",
+    "categoria": "API IA",
+    "pergunta": "Quais serviços e rotas a API IA disponibiliza?",
+    "palavras_chave": ["api ia", "rotas", "login", "conversa", "transcrever", "descrever", "corrigir", "nota fiscal"],
+    "resposta": "A API IA disponibiliza autenticação (`POST /login`), conversa institucional com a Telli (`POST /conversa`), rotas de Nota Fiscal (`POST /verificarNotaFiscal`, `POST /extrairNotaFiscal`, `POST /analisarProdutosNf`), análise de documentos e texto (`POST /analisarDocumento`, `POST /interpretarTexto`), correção de avaliações (`POST /correcaoTexto`, `POST /correcaoDocumento`, `POST /corrigirAvaliacao`, `POST /corrigirRedacao`) e processamento de imagem e áudio (`POST /descreverImagem`, `POST /classificarImagem`, `POST /verificarSeguranca`, `POST /extrairTextoImagem`, `POST /transcreverAudio`)."
+  }
+]

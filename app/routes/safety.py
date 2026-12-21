@@ -11,6 +11,12 @@ from typing import Annotated
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import JSONResponse
 
+from app.services.bedrock_client import BedrockAuthError
+from app.services.double_validation_service import (
+    get_bedrock_client_from_request,
+    parse_ia_flag,
+    validate_safety_with_bedrock,
+)
 from app.services.safety_service import CATEGORY_SFW
 from app.utils.config import get_safety_threshold
 from app.utils.error_handlers import MSG_IMAGE_INVALID, image_error_response
@@ -35,6 +41,7 @@ async def verificar_seguranca(
     request: Request,
     image: UploadFile | None = File(default=None),
     threshold: Annotated[float | None, Form()] = None,
+    IA: Annotated[str | None, Form()] = None,
 ) -> JSONResponse:
     """
     POST /verificarSeguranca
@@ -93,10 +100,23 @@ async def verificar_seguranca(
         gate.category, gate.score, thr, sensivel,
     )
 
-    return JSONResponse(content={
+    result = {
         "success": True,
         "sensivel": sensivel,
         "categoria": _CATEGORY_LABELS.get(gate.category, gate.category),
         "score": round(gate.score, 4),
         "threshold_usado": round(thr, 4),
-    })
+    }
+
+    use_ia = parse_ia_flag(IA, default=True)
+    if use_ia:
+        bedrock_client = get_bedrock_client_from_request(request)
+        result = validate_safety_with_bedrock(
+            bedrock_client,
+            content,
+            image.filename if image and image.filename else "imagem.jpg",
+            result,
+        )
+    result["dupla_validacao"] = use_ia
+
+    return JSONResponse(content=result)

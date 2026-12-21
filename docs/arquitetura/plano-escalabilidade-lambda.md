@@ -8,7 +8,7 @@ Este documento registra o cenário de demanda conhecido e as evoluções necess�
 > **Importante:** as recomendações deste documento para 15 mil imagens por dia, rate limit, alarmes, concorrência provisionada, pesos pré-embarcados e workers especializados são planejamento futuro. Elas não foram aplicadas automaticamente ao código ou ao template.
 
 ## Escopo
-O plano contempla as rotas síncronas `POST /analisarDocumento`, `POST /interpretarTexto`, `GET /health` e o fluxo assíncrono `POST /documentos/uploads`, `POST /documentos/jobs` e `GET /documentos/jobs/{job_id}`.
+O plano contempla as rotas síncronas `POST /analisarDocumento`, `POST /interpretarTexto`, `POST /corrigirAvaliacao`, `GET /health` e o fluxo assíncrono `POST /documentos/uploads`, `POST /documentos/jobs` e `GET /documentos/jobs/{job_id}`.
 
 O cenário de planejamento inclui aproximadamente **15 mil imagens por dia**, concentradas no horário comercial, e aproximadamente **3 mil requisições de áudio por mês**. O áudio não faz parte da imagem Lambda atual e deverá permanecer em worker separado em uma evolução futura.
 

@@ -128,6 +128,12 @@ Resources:
           TEXT_FALLBACK_BACKEND: groq
           DOCUMENT_ANALYSIS_DEVICE: cpu
           DOCUMENT_ANALYSIS_ENABLE_MKLDNN: 'false'
+          EVALUATION_MAX_NEW_TOKENS: 2048
+          EVALUATION_NOTE_MAX_NEW_TOKENS: 1024
+          EVALUATION_MAX_CHARS: 30000
+          EVALUATION_BATCH_MAX_CHARS: 220000
+          EVALUATION_GROQ_TIMEOUT_SECONDS: 120
+          EVALUATION_DOCUMENT_TIMEOUT_SECONDS: 90
           GROQ_API_KEY: !Sub '{{resolve:secretsmanager:${GroqSecretName}:SecretString:api_key}}'
       Events:
         ProxyApi:

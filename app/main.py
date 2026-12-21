@@ -7,15 +7,22 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.routes.auth import router as auth_router
 from app.routes.health import router as health_router
+from app.services.bedrock_client import (
+    BedrockAuthError,
+    reset_current_bedrock_token,
+    set_current_bedrock_token,
+)
 from app.utils.api_token import (
     ApiTokenDocsMiddleware,
     ensure_api_key_configured,
     register_api_token_exception_handler,
 )
-from app.utils.config import get_enabled_service_names, get_uploads_dir
+from app.utils.config import get_cors_allowed_origins, get_enabled_service_names, get_uploads_dir
 from app.utils.error_handlers import MSG_DOCUMENT_INVALID, MSG_IMAGE_INVALID
 from app.utils.uploads_cleanup import uploads_cleanup_loop
 
@@ -65,6 +72,9 @@ if "classification" in ENABLED_SERVICE_NAMES:
 
     _SERVICE_DEFINITIONS.append(("classification", "classification_service", "ClassificationService", "ClassificationService"))
 if "text" in ENABLED_SERVICE_NAMES:
+    from app.routes.conversa import router as conversa_router
+    from app.routes.nf_ocr import router as nf_ocr_router
+    from app.routes.resumir_conversa import router as resumir_conversa_router
     from app.routes.text_interpretation import router as text_interpretation_router
     from app.services.text_service import TextService
 
@@ -123,8 +133,21 @@ app = FastAPI(
 
 register_api_token_exception_handler(app)
 app.add_middleware(ApiTokenDocsMiddleware)
+# Somente as origens explicitamente listadas em CORS_ALLOWED_ORIGINS (ou o
+# padrão local http://localhost:4200) podem chamar a API a partir de um
+# navegador. Não usamos "*" em allow_origins porque isso permitiria qualquer
+# site remoto. allow_headers="*" apenas libera cabeçalhos de requisição
+# (Accept, Authorization, cabeçalhos customizados do cliente); a origem
+# continua sendo o controle de acesso real.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=list(get_cors_allowed_origins()),
+    allow_methods=["GET", "POST"],
+    allow_headers=["*"],
+)
 
 app.include_router(health_router, tags=["Sistema"])
+app.include_router(auth_router, tags=["Autenticação"])
 if "transcription" in ENABLED_SERVICE_NAMES:
     app.include_router(transcription_router, tags=["Áudio"])
 if "vision" in ENABLED_SERVICE_NAMES:
@@ -139,12 +162,38 @@ if "safety" in ENABLED_SERVICE_NAMES:
     app.include_router(safety_router, tags=["Imagem"])
 if "text" in ENABLED_SERVICE_NAMES:
     app.include_router(text_interpretation_router, tags=["Texto"])
+    app.include_router(nf_ocr_router, tags=["Nota Fiscal"])
+    app.include_router(conversa_router, tags=["Conversa"])
+    app.include_router(resumir_conversa_router, tags=["Conversa"])
 if "async_jobs" in ENABLED_SERVICE_NAMES:
     app.include_router(async_document_jobs_router)
 
 
 _IMAGE_ROUTE_PATHS = {"/extrairTextoImagem", "/descreverImagem", "/classificarImagem"}
-_DOCUMENT_ROUTE_PATHS = {"/analisarDocumento"}
+_DOCUMENT_ROUTE_PATHS = {"/analisarDocumento", "/verificarNotaFiscal"}
+
+
+@app.middleware("http")
+async def _bedrock_token_middleware(request: Request, call_next):
+    """Propaga o Bearer token do header Authorization para o contexto da requisição."""
+    auth_header = request.headers.get("Authorization", "")
+    token = None
+    if auth_header.lower().startswith("bearer "):
+        token = auth_header[7:].strip() or None
+    reset_token = set_current_bedrock_token(token)
+    try:
+        return await call_next(request)
+    finally:
+        reset_current_bedrock_token(reset_token)
+
+
+@app.exception_handler(BedrockAuthError)
+async def _bedrock_auth_exception_handler(request: Request, exc: BedrockAuthError):
+    """Retorna 401/403 padronizado quando o token Bedrock está ausente, inválido ou expirado."""
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"success": False, "error": str(exc), "error_code": exc.error_code},
+    )
 
 
 @app.exception_handler(RequestValidationError)

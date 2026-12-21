@@ -56,6 +56,42 @@ VALID_SERVICE_NAMES = (
 ENV_ENABLED_SERVICES = "ENABLED_SERVICES"
 
 
+DEFAULT_CORS_ALLOWED_ORIGINS = ("http://localhost:4200",)
+
+
+def get_cors_allowed_origins() -> tuple[str, ...]:
+    """
+    Lê `CORS_ALLOWED_ORIGINS` como lista separada por vírgulas de origens
+    exatas (protocolo + host + porta), sem caminho.
+
+    Ausente ou vazio resulta no padrão local `http://localhost:4200`. Um
+    valor presente, mesmo que só contenha entradas inválidas, não usa o
+    padrão silenciosamente: entradas inválidas são descartadas e avisadas
+    no log, e apenas as origens válidas restantes são aplicadas.
+    """
+    raw = os.getenv("CORS_ALLOWED_ORIGINS")
+    if raw is None or not raw.strip():
+        return DEFAULT_CORS_ALLOWED_ORIGINS
+
+    origins: list[str] = []
+    for candidate in raw.split(","):
+        origin = candidate.strip().rstrip("/")
+        if not origin:
+            continue
+        if origin == "*":
+            logger.warning("CORS_ALLOWED_ORIGINS contém '*'; ignorando entrada por ser insegura com credenciais.")
+            continue
+        if not (origin.startswith("http://") or origin.startswith("https://")):
+            logger.warning("CORS_ALLOWED_ORIGINS contém origem inválida (%r); ignorando.", origin)
+            continue
+        origins.append(origin)
+
+    if not origins:
+        logger.warning("CORS_ALLOWED_ORIGINS sem origens válidas; usando padrão %r", DEFAULT_CORS_ALLOWED_ORIGINS)
+        return DEFAULT_CORS_ALLOWED_ORIGINS
+    return tuple(origins)
+
+
 def get_app_runtime() -> str:
     """Retorna o perfil de execução da aplicação."""
     runtime = os.getenv("APP_RUNTIME", "local_audio").strip().lower()
@@ -70,7 +106,9 @@ def get_enabled_service_names() -> tuple[str, ...]:
     runtime = get_app_runtime()
     if runtime == "lambda_api":
         return LAMBDA_API_ENABLED_SERVICES
-    if runtime in {"lambda", "lambda_worker"}:
+    if runtime == "lambda":
+        return LAMBDA_ENABLED_SERVICES
+    if runtime == "lambda_worker":
         return LAMBDA_WORKER_ENABLED_SERVICES
 
     # Override por ENABLED_SERVICES vale só para perfis locais; os perfis Lambda
@@ -468,11 +506,14 @@ def get_clip_threshold() -> float:
 # TextService
 # ---------------------------------------------------------------------------
 
-_TEXT_BACKENDS = frozenset({"groq", "local"})
+_TEXT_BACKENDS = frozenset({"bedrock", "local"})
 
 
 def _get_text_backend_env(name: str, default: str) -> str:
     value = os.getenv(name, default).strip().lower()
+    if value == "groq":
+        logger.warning("%s='groq' foi substituído por 'bedrock'; usando 'bedrock'.", name)
+        return "bedrock"
     if value not in _TEXT_BACKENDS:
         logger.warning("%s inválido (%r), usando padrão %s", name, value, default)
         return default
@@ -480,8 +521,8 @@ def _get_text_backend_env(name: str, default: str) -> str:
 
 
 def get_text_backend() -> str:
-    """Backend primário: Groq ou modelo local."""
-    return _get_text_backend_env("TEXT_BACKEND", "groq")
+    """Backend primário: Bedrock API ou modelo local."""
+    return _get_text_backend_env("TEXT_BACKEND", "bedrock")
 
 
 def get_text_fallback_backend() -> str:
@@ -497,6 +538,51 @@ def _get_positive_int_env(name: str, default: int) -> int:
     if value is None or value <= 0:
         logger.warning("%s inválido (%r), usando padrão %d", name, raw, default)
         return default
+    return value
+
+
+def get_evaluation_max_new_tokens(*, apenas_nota: bool) -> int:
+    """Define o orçamento Groq da avaliação; listas de notas precisam de margem."""
+    full_default = 2048
+    full_limit = _get_positive_int_env("EVALUATION_MAX_NEW_TOKENS", full_default)
+    if apenas_nota:
+        return min(_get_positive_int_env("EVALUATION_NOTE_MAX_NEW_TOKENS", 1024), 4096)
+    return full_limit
+
+
+def get_evaluation_max_chars() -> int:
+    """Limita o material de redação enviado à Groq para controlar custo e contexto."""
+    value = _get_positive_int_env("EVALUATION_MAX_CHARS", 30000)
+    if value > 100000:
+        logger.warning("EVALUATION_MAX_CHARS excede 100000; usando padrão 30000")
+        return 30000
+    return value
+
+
+def get_evaluation_batch_max_chars() -> int:
+    """Limita uma prova completa para uma única chamada à Groq."""
+    value = _get_positive_int_env("EVALUATION_BATCH_MAX_CHARS", 220000)
+    if value > 300000:
+        logger.warning("EVALUATION_BATCH_MAX_CHARS excede 300000; usando padrão 220000")
+        return 220000
+    return value
+
+
+def get_evaluation_groq_timeout_seconds() -> int:
+    """Impede que uma chamada à Groq mantenha a requisição aberta indefinidamente."""
+    value = _get_positive_int_env("EVALUATION_GROQ_TIMEOUT_SECONDS", 120)
+    if not 10 <= value <= 300:
+        logger.warning("EVALUATION_GROQ_TIMEOUT_SECONDS fora do intervalo [10, 300]; usando 120")
+        return 120
+    return value
+
+
+def get_evaluation_document_timeout_seconds() -> int:
+    """Limita o OCR de PDFs digitalizados no modo de avaliação."""
+    value = _get_positive_int_env("EVALUATION_DOCUMENT_TIMEOUT_SECONDS", 90)
+    if not 10 <= value <= 180:
+        logger.warning("EVALUATION_DOCUMENT_TIMEOUT_SECONDS fora do intervalo [10, 180]; usando 90")
+        return 90
     return value
 
 
@@ -532,6 +618,26 @@ def get_text_dynamic_tokens() -> bool:
         return False
     logger.warning("TEXT_DYNAMIC_TOKENS inválido (%r), usando padrão true", raw)
     return True
+
+
+def get_bedrock_api_url() -> str:
+    return os.getenv("BEDROCK_API_URL", "https://apia.telecontrol.com.br/api/v1").strip().rstrip("/")
+
+
+def get_bedrock_model() -> str | None:
+    model = os.getenv("BEDROCK_MODEL", "").strip()
+    return model or None
+
+
+def get_bedrock_timeout_seconds() -> int:
+    raw = os.getenv("BEDROCK_TIMEOUT_SECONDS") or os.getenv("EVALUATION_GROQ_TIMEOUT_SECONDS")
+    if raw is None:
+        return 120
+    value = _parse_int(raw)
+    if value is None or not 10 <= value <= 300:
+        logger.warning("BEDROCK_TIMEOUT_SECONDS fora do intervalo [10, 300]; usando 120")
+        return 120
+    return value
 
 
 def get_groq_model() -> str:

@@ -36,6 +36,14 @@ htmlcov/
 # Kiro IDE
 .kiro/
 
+# Telecontrol / Agentes (arquivos locais)
+.docs/branchs/
+.docs/analises/
+.ai/
+.telecontrol/sync-queue.json
+.cursor/
+.codegraph/
+
 # OS
 .DS_Store
 Thumbs.db
