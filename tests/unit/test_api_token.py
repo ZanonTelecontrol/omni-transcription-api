@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi import FastAPI
@@ -21,6 +21,16 @@ from app.utils.api_token import (
     token_matches,
 )
 from tests.conftest import API_KEY_HEADERS, TEST_API_KEY
+
+
+@pytest.fixture(autouse=True)
+def bedrock_devolve_transcricao_original():
+    """A dupla validação padrão chama a Bedrock. Aqui ela devolve o texto do Whisper."""
+    with patch(
+        "app.routes.transcription.validate_transcription_with_bedrock",
+        side_effect=lambda _client, text: text,
+    ):
+        yield
 
 
 @pytest.fixture

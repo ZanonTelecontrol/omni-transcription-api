@@ -107,7 +107,7 @@ A key fica **somente** no `.env` do host. Sem `TRANSCRIPTION_API_KEY` preenchida
 O perfil padrão (sem `APP_RUNTIME`) é `local_audio`: carrega apenas o Whisper (sem visão, OCR, CLIP, safety e texto), com uploads em `/tmp/uploads` e limite de 25 MB. Para a stack completa, defina `APP_RUNTIME=local`. Exemplo explícito:
 
 ```bash
-APP_RUNTIME=local_audio WHISPER_MODEL=base \
+APP_RUNTIME=local_audio WHISPER_MODEL=small \
   .venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
