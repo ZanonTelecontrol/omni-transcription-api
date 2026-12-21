@@ -12,6 +12,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
+from app.utils.config import get_uploads_dir
 from app.utils.error_handlers import (
     MSG_FORMAT_INVALID,
     MSG_TOO_LARGE,
@@ -21,6 +22,16 @@ from app.utils.error_handlers import (
 )
 
 ENDPOINT = "/transcreverAudio"
+
+
+@pytest.fixture(autouse=True)
+def bedrock_devolve_transcricao_original():
+    """A dupla validação padrão chama a Bedrock. Aqui ela devolve o texto do Whisper."""
+    with patch(
+        "app.routes.transcription.validate_transcription_with_bedrock",
+        side_effect=lambda _client, text: text,
+    ):
+        yield
 
 # ---------------------------------------------------------------------------
 # 1. Happy path
@@ -197,7 +208,7 @@ def test_startup_creates_uploads_dir(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
         _ensure_uploads_dir()
 
-        mock_path_cls.assert_called_once_with("uploads")
+        mock_path_cls.assert_called_once_with(get_uploads_dir())
         mock_path_instance.mkdir.assert_called_once_with(parents=True, exist_ok=True)
 
 

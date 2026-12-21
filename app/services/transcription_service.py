@@ -43,7 +43,9 @@ class TranscriptionService:
         if self._model is None:
             raise RuntimeError("Modelo não disponível.")
         try:
-            segments, _ = self._model.transcribe(audio_path)
+            segments, _ = self._model.transcribe(
+                audio_path, language="pt", task="transcribe"
+            )
             return "".join(segment.text for segment in segments)
         except RuntimeError:
             raise

@@ -48,7 +48,7 @@ Não aplicável.
 
 | Variavel | Descricao | Exemplo local |
 |----------|-----------|---------------|
-| WHISPER_MODEL | Modelo faster-whisper (`tiny`/`base`/`small`/…) | `base` |
+| WHISPER_MODEL | Modelo faster-whisper (`tiny`/`base`/`small`/…) | `small` |
 | APP_RUNTIME | Perfil: `local` (todos os serviços), `local_audio` (só transcrição/Whisper), `lambda`, `lambda_api`, `lambda_worker`. **Padrão (ausente ou inválido): `local_audio`** | `local_audio` |
 | UPLOADS_DIR / MAX_UPLOAD_SIZE_MB | Padrões em `local_audio`: `/tmp/uploads` e 25 MB (`local`: `uploads` e 100 MB; Lambda: `/tmp/uploads` e 5 MB). Limite configurável de 1 a 100 MB | `/tmp/uploads` / `25` |
 | ENABLED_SERVICES | Opcional, lista separada por vírgula; só vale em `local`/`local_audio` (Lambda ignora). Válidos: transcription, safety, ocr, document_analysis, vision, classification, text, async_jobs | `transcription` |
