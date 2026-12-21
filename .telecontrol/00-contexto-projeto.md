@@ -64,11 +64,13 @@ Variaveis ficam no `.env` na raiz (gitignored). Nunca commitar valores.
 
 | Campo | Valor |
 |-------|-------|
-| Host | Não publicado (TBD; teste previsto em nodeapps) |
-| Acesso | — |
-| Processo | — |
-| Restart | — |
-| Logs | — |
+| Host | nodeapps |
+| Pasta | `/usr/src/apps/omni-transcription-api` |
+| URL | https://nodeapps-interno.telecontrol.com.br/omni-transcription-api |
+| Processo | PM2 `omni-transcription-api`, porta 127.0.0.1:8000 |
+| Configuração PM2 | `ecosystem.config.cjs` no servidor, fora do git: `APP_RUNTIME=local_audio`, `WHISPER_MODEL=small`, `max_memory_restart=2G` |
+| Restart | `pm2 startOrReload ecosystem.config.cjs --update-env`, executado sem `sudo` na sessão de root |
+| Deploy | manual, `git pull --ff-only origin master` |
 
 **IMPORTANTE:** O agente NUNCA executa comandos no servidor. Apenas sugere.
 

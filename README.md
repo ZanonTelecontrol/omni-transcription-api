@@ -20,6 +20,12 @@ Base URL: `https://nodeapps-interno.telecontrol.com.br/omni-transcription-api`
 | `POST …/omni-transcription-api/transcreverAudio` | Transcreve áudio PT-BR e extrai CPF/CNPJ/RG do texto |
 | `GET …/omni-transcription-api/health` | Status dos serviços do perfil ativo (sem token) |
 
+O Whisper é chamado com `language="pt"` e `task="transcribe"`. Em produção, o `ecosystem.config.cjs` do nodeapps define `WHISPER_MODEL: "small"` e `max_memory_restart: "2G"`.
+
+Quando o campo `IA` não é enviado, a rota tenta a dupla validação da Bedrock. Se essa validação falhar por autenticação, a resposta devolve o texto do Whisper com HTTP 200 e `dupla_validacao: false`. A resposta de sucesso inclui `dupla_validacao`. Quando a dupla validação ocorre, inclui também `transcricao_original`.
+
+Áudios curtos, com cerca de 2 segundos e variação de entonação ou velocidade, podem ter palavras reconhecidas incorretamente pelo modelo `small`, mesmo com o texto em português.
+
 Detalhes, erros e exemplos curl: [guia de consumo](docs/api/guia-consumo.md).
 
 ### Legado multimodal (só com `APP_RUNTIME=local`)
@@ -169,7 +175,7 @@ Para rodar todos os serviços localmente: **16 GB de RAM recomendados**.
 
 O modelo de visão (~4 GB) e o Whisper (~1.5 GB) são os mais pesados. O `/interpretarTexto` usa a API do Groq por padrão (sem consumo de RAM local).
 
-Perfil `local_audio` (produção nodeapps): bem mais leve — tipicamente Whisper `base` (~200–300 MB RSS).
+Perfil `local_audio` (produção nodeapps): usa o Whisper `small`. No teste local, o pico de memória desse modelo foi de cerca de 1,2 GB. O limite `max_memory_restart` do PM2 no nodeapps está em `2G`. O cliente da Bedrock importa `httpx`, que precisa estar instalado no ambiente virtual.
 
 Para servidor com GPU, use:
 ```bash

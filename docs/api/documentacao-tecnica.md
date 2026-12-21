@@ -102,6 +102,12 @@ Todos os modelos locais carregam em `bfloat16` para economizar memória. O núme
 |---|---|---|
 | `WHISPER_MODEL` | `small` | `tiny`, `base`, `small`, `medium`, `large` |
 
+O `TranscriptionService` chama o modelo com `language="pt"` e `task="transcribe"`.
+
+Em `POST /transcreverAudio`, a dupla validação da Bedrock fica ligada quando o campo `IA` não é enviado. Se ela falhar com `BedrockAuthError`, a rota devolve o texto do Whisper com HTTP 200 e `dupla_validacao: false`.
+
+No nodeapps, o `ecosystem.config.cjs` define `WHISPER_MODEL: "small"` e `max_memory_restart: "2G"`. Esse arquivo não é versionado.
+
 ### VisionService
 
 | Variável | Padrão | Descrição |

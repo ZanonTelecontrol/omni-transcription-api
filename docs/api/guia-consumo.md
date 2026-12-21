@@ -72,6 +72,10 @@ Sem autenticação. No perfil `local_audio` a resposta típica é:
 
 Multipart form-data, campo **`audio`** (obrigatório).
 
+Campo opcional **`IA`**: quando não é enviado, a rota tenta a dupla validação do texto pela Bedrock. Com `IA=false`, a resposta usa somente o texto do Whisper.
+
+A transcrição usa o idioma português (`language="pt"`, `task="transcribe"`).
+
 ### Formatos aceitos
 
 `mp3`, `wav`, `ogg`, `oga`, `opus`, `m4a`, `flac`  
@@ -89,11 +93,18 @@ No perfil `local_audio` (produção atual): **~25 MB** (`MAX_UPLOAD_SIZE_MB`, pa
   "texto": "texto transcrito…",
   "cpf": [],
   "cnpj": [],
-  "rg": []
+  "rg": [],
+  "dupla_validacao": false
 }
 ```
 
 Listas podem vir vazias ou com documentos detectados no texto.
+
+`dupla_validacao` indica se o texto passou pela revisão da Bedrock. Quando essa revisão ocorre, a resposta inclui também `transcricao_original`, com o texto produzido pelo Whisper.
+
+Se a revisão da Bedrock falhar por falta de token ou por token inválido, a API responde HTTP 200 com o texto do Whisper e `dupla_validacao: false`.
+
+Áudios curtos podem ter palavras reconhecidas incorretamente, mesmo quando o texto retornado está em português.
 
 ### Erros comuns
 
