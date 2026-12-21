@@ -15,11 +15,11 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from app.services.transcription_service import (
-    DEFAULT_MODEL,
-    VALID_MODEL_SIZES,
-    TranscriptionService,
-)
+from app.services.transcription_service import TranscriptionService
+
+# Mesmos valores aceitos por get_whisper_model() em app/utils/config.py.
+DEFAULT_MODEL = "small"
+VALID_MODEL_SIZES = {"tiny", "base", "small", "medium", "large"}
 
 # Caminho do WhisperModel para patch
 WHISPER_MODEL_PATH = "app.services.transcription_service.WhisperModel"
@@ -163,6 +163,26 @@ class TestTranscribe:
             result = service.transcribe("/path/to/audio.flac")
 
         assert result == "Transcrição completa."
+
+    def test_transcribe_uses_portuguese_language_and_transcribe_task(self):
+        """O modelo deve receber language="pt" e task="transcribe"."""
+        audio_path = "/path/to/audio.ogg"
+        mock_model = MagicMock()
+        mock_model.transcribe.return_value = (
+            iter([SimpleNamespace(text="Vou fazer o teste aqui.")]),
+            None,
+        )
+
+        with patch(WHISPER_MODEL_PATH, return_value=mock_model):
+            service = TranscriptionService()
+            service.load_model()
+
+            result = service.transcribe(audio_path)
+
+        mock_model.transcribe.assert_called_once_with(
+            audio_path, language="pt", task="transcribe"
+        )
+        assert result == "Vou fazer o teste aqui."
 
 
 # ---------------------------------------------------------------------------
