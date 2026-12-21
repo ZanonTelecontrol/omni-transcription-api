@@ -13,6 +13,7 @@ from PIL import Image
 from app.main import app
 from app.services.bedrock_client import BedrockClient
 from app.services.safety_service import CATEGORY_SFW
+from app.utils.api_token import require_api_token
 
 
 def _png_bytes() -> bytes:
@@ -54,29 +55,33 @@ def test_transcrever_audio_dupla_validacao_true_e_false() -> None:
 
     app.state.transcription_service = transcription_svc
     app.state.text_service = text_svc
+    app.dependency_overrides[require_api_token] = lambda: None
     client = TestClient(app)
 
-    resp_ia = client.post(
-        "/transcreverAudio",
-        headers={"Authorization": "Bearer tok"},
-        files={"audio": ("audio.mp3", b"ID3fake", "audio/mpeg")},
-    )
-    assert resp_ia.status_code == 200
-    body = resp_ia.json()
-    assert body["dupla_validacao"] is True
-    assert body["texto"] == "Meu CPF é 123.456.789-00."
-    assert body["transcricao_original"] == "meu cep é zero um e cpf 12345678900"
+    try:
+        resp_ia = client.post(
+            "/transcreverAudio",
+            headers={"Authorization": "Bearer tok"},
+            files={"audio": ("audio.mp3", b"ID3fake", "audio/mpeg")},
+        )
+        assert resp_ia.status_code == 200
+        body = resp_ia.json()
+        assert body["dupla_validacao"] is True
+        assert body["texto"] == "Meu CPF é 123.456.789-00."
+        assert body["transcricao_original"] == "meu cep é zero um e cpf 12345678900"
 
-    bedrock_mock.process_ai.reset_mock()
-    resp_local = client.post(
-        "/transcreverAudio",
-        data={"IA": "false"},
-        files={"audio": ("audio.mp3", b"ID3fake", "audio/mpeg")},
-    )
-    assert resp_local.status_code == 200
-    assert resp_local.json()["dupla_validacao"] is False
-    assert resp_local.json()["texto"] == "meu cep é zero um e cpf 12345678900"
-    bedrock_mock.process_ai.assert_not_called()
+        bedrock_mock.process_ai.reset_mock()
+        resp_local = client.post(
+            "/transcreverAudio",
+            data={"IA": "false"},
+            files={"audio": ("audio.mp3", b"ID3fake", "audio/mpeg")},
+        )
+        assert resp_local.status_code == 200
+        assert resp_local.json()["dupla_validacao"] is False
+        assert resp_local.json()["texto"] == "meu cep é zero um e cpf 12345678900"
+        bedrock_mock.process_ai.assert_not_called()
+    finally:
+        app.dependency_overrides.pop(require_api_token, None)
 
 
 def test_rotas_imagem_dupla_validacao_true_e_false() -> None:
