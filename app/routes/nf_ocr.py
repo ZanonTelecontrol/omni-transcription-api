@@ -25,6 +25,7 @@ from app.utils.upload_handler import document_pipeline, extract_extension, read_
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+_MAX_XML_CHARS = 512_000
 
 
 class AnalyzeProductsRequest(BaseModel):
@@ -89,6 +90,11 @@ async def extrair_nota_fiscal(
     """Extrai dados estruturados de Nota Fiscal a partir de imagem, PDF ou XML."""
     try:
         if xml is not None and xml.strip():
+            if len(xml) > _MAX_XML_CHARS:
+                return JSONResponse(
+                    status_code=413,
+                    content={"success": False, "error": f"Campo 'xml' excede o limite de {_MAX_XML_CHARS} caracteres."},
+                )
             result = extract_nf_from_xml(
                 xml,
                 text_service=request.app.state.text_service,

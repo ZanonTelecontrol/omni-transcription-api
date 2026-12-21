@@ -82,6 +82,10 @@ class BedrockClient:
         self._timeout_seconds = timeout_seconds
         self._http_client = http_client or httpx.Client(timeout=timeout_seconds)
 
+    def close(self) -> None:
+        """Fecha o cliente HTTP subjacente."""
+        self._http_client.close()
+
     def login(self, access_key: str, secret_key: str) -> dict[str, Any]:
         """Autentica em `POST /login` e retorna o payload com o Bearer token (válido por 1h)."""
         url = f"{self._base_url}/login"

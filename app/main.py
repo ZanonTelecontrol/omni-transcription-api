@@ -1,6 +1,8 @@
 from contextlib import asynccontextmanager
 import asyncio
+import hmac
 import logging
+import os
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -115,6 +117,11 @@ async def lifespan(app: FastAPI):
             await cleanup_task
         except asyncio.CancelledError:
             pass
+        for service_attr in ("text_service", "vision_service"):
+            service = getattr(app.state, service_attr, None)
+            bedrock_client = getattr(service, "_bedrock_client", None)
+            if bedrock_client is not None and hasattr(bedrock_client, "close"):
+                bedrock_client.close()
 
 
 def _ensure_uploads_dir() -> None:
@@ -143,7 +150,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=list(get_cors_allowed_origins()),
     allow_methods=["GET", "POST"],
-    allow_headers=["*"],
+    allow_headers=["Authorization", "Content-Type", "X-API-Key", "X-Bedrock-Token", "Accept"],
 )
 
 app.include_router(health_router, tags=["Sistema"])
@@ -175,16 +182,28 @@ _DOCUMENT_ROUTE_PATHS = {"/analisarDocumento", "/verificarNotaFiscal"}
 
 @app.middleware("http")
 async def _bedrock_token_middleware(request: Request, call_next):
-    """Propaga o Bearer token do header Authorization para o contexto da requisição."""
-    auth_header = request.headers.get("Authorization", "")
+    """Propaga o Bearer token Bedrock (sem vazar TRANSCRIPTION_API_KEY) e adiciona headers de segurança."""
+    bedrock_header = request.headers.get("X-Bedrock-Token", "").strip()
     token = None
-    if auth_header.lower().startswith("bearer "):
-        token = auth_header[7:].strip() or None
+    if bedrock_header:
+        token = bedrock_header
+    else:
+        auth_header = request.headers.get("Authorization", "")
+        if auth_header.lower().startswith("bearer "):
+            candidate = auth_header[7:].strip() or None
+            api_key = os.getenv("TRANSCRIPTION_API_KEY", "").strip()
+            # Evita encaminhar a chave interna de transcrição para a Bedrock API.
+            if candidate and not (api_key and hmac.compare_digest(candidate, api_key)):
+                token = candidate
     reset_token = set_current_bedrock_token(token)
     try:
-        return await call_next(request)
+        response = await call_next(request)
     finally:
         reset_current_bedrock_token(reset_token)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    return response
 
 
 @app.exception_handler(BedrockAuthError)
