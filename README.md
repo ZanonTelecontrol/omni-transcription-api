@@ -173,7 +173,7 @@ curl -X POST http://localhost:8000/interpretarTexto \
 
 Para rodar todos os serviços localmente: **16 GB de RAM recomendados**.
 
-O modelo de visão (~4 GB) e o Whisper (~1.5 GB) são os mais pesados. O `/interpretarTexto` usa a API do Groq por padrão (sem consumo de RAM local).
+O modelo de visão (~4 GB) e o Whisper `small` (~1,2 GB) são os mais pesados. O `/interpretarTexto` usa a API do Groq por padrão (sem consumo de RAM local).
 
 Perfil `local_audio` (produção nodeapps): usa o Whisper `small`. No teste local, o pico de memória desse modelo foi de cerca de 1,2 GB. O limite `max_memory_restart` do PM2 no nodeapps está em `2G`. O cliente da Bedrock importa `httpx`, que precisa estar instalado no ambiente virtual.
 

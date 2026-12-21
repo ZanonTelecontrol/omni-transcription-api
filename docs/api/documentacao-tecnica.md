@@ -81,7 +81,7 @@ Modelo: `OwenElliott/image-safety-classifier-{variante}` (ONNX Runtime)
 | ClassificationService | `openai/clip-vit-base-patch32` | ~400 MB |
 | TextService (Groq) | `llama-3.1-8b-instant` | 0 (API externa) |
 | TextService (local) | `Qwen/Qwen2.5-1.5B-Instruct` | ~3 GB |
-| TranscriptionService | Whisper `medium` | ~1.5 GB |
+| TranscriptionService | Whisper `small` | ~1,2 GB |
 | OcrService | Tesseract (binário do sistema) | ~50 MB |
 
 Todos os modelos locais carregam em `bfloat16` para economizar memória. O número de threads de inferência é configurável via env vars.
